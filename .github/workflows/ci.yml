@@ -47,3 +47,25 @@ jobs:
 
       - name: Smoke test
         run: npm run smoke
+
+  vercel-build:
+    name: Vercel 云端构建 + runtime patch
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    env:
+      ASTRO_TELEMETRY_DISABLED: '1'
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '26'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Vercel build + runtime patch 断言
+        run: node scripts/verify-vercel-build.mjs

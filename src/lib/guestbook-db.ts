@@ -1,4 +1,5 @@
 import { getBackend, ensureSchema, type Backend } from './db';
+import { GUESTBOOK_SCHEMA as SCHEMA } from './schemas';
 
 /**
  * 留言数据库：本地为单文件 SQLite（.data/guestbook.sqlite 或 GUESTBOOK_DB），
@@ -8,37 +9,8 @@ import { getBackend, ensureSchema, type Backend } from './db';
 const DB_KEY = 'guestbook';
 const DB_FILE = () => process.env.GUESTBOOK_DB ?? './.data/guestbook.sqlite';
 
-const SCHEMA: string[] = [
-  `CREATE TABLE IF NOT EXISTS letters (
-    id TEXT PRIMARY KEY,
-    name TEXT NOT NULL,
-    station TEXT NOT NULL DEFAULT '',
-    message TEXT NOT NULL,
-    tag TEXT NOT NULL DEFAULT '网文同好',
-    is_private INTEGER NOT NULL DEFAULT 0,
-    status TEXT NOT NULL DEFAULT 'approved'
-      CHECK (status IN ('pending', 'approved', 'hidden')),
-    ip_hash TEXT NOT NULL,
-    created_at TEXT NOT NULL,
-    reply TEXT NOT NULL DEFAULT '',
-    replied_at TEXT
-  )`,
-  `CREATE INDEX IF NOT EXISTS letters_public_idx
-    ON letters (created_at DESC)
-    WHERE status = 'approved' AND is_private = 0`,
-  `CREATE INDEX IF NOT EXISTS letters_status_idx
-    ON letters (status, created_at DESC)`,
-  `CREATE TABLE IF NOT EXISTS rate_limits (
-    ip_hash TEXT PRIMARY KEY,
-    last_at INTEGER NOT NULL
-  )`,
-  `CREATE TABLE IF NOT EXISTS subscribers (
-    email TEXT PRIMARY KEY COLLATE NOCASE,
-    created_at TEXT NOT NULL,
-    source TEXT NOT NULL DEFAULT 'quarterly',
-    confirmed INTEGER NOT NULL DEFAULT 0
-  )`,
-];
+/** 建表 schema 的单一来源见 schemas.ts。 */
+export { GUESTBOOK_SCHEMA as SCHEMA } from './schemas';
 
 let instance: Backend | null = null;
 let schemaReady: Promise<void> | null = null;

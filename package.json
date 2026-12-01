@@ -22,7 +22,8 @@
     "visual": "node scripts/visual-check.mjs",
     "setup": "node scripts/setup.mjs",
     "check:secrets": "node scripts/check-secrets.mjs",
-    "vercel:build": "node scripts/vercel-build.mjs"
+    "vercel:build": "node scripts/vercel-build.mjs",
+    "migrate:turso": "node scripts/migrate-turso.mjs"
   },
   "engines": {
     "node": ">=26"

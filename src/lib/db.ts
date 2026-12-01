@@ -47,9 +47,24 @@ export type BackendOptions = {
   setup?: (db: DatabaseSync) => void;
 };
 
+/**
+ * 直接创建本地后端（绕过 env 检测）。迁移脚本读写本地库时用。
+ * 与 getBackend 的本地分支同一实现，只是不缓存、不看云端开关。
+ */
+export function createLocalBackend(file: string, options: BackendOptions = {}): Backend {
+  return createLocalBackendImpl(resolve(file), options);
+}
+
+/**
+ * 直接创建 Turso 后端（绕过 env 检测）。迁移脚本写云库时用。
+ */
+export function createTursoBackend(url: string, authToken?: string): Backend {
+  return createTursoBackendImpl(url, authToken);
+}
+
 /* ============================ 本地实现 ============================ */
 
-function createLocalBackend(file: string, options: BackendOptions = {}): Backend {
+function createLocalBackendImpl(file: string, options: BackendOptions = {}): Backend {
   mkdirSync(dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   if (options.schema && options.schema.length > 0) {
@@ -98,7 +113,7 @@ function createLocalBackend(file: string, options: BackendOptions = {}): Backend
 
 /* ============================ Turso 实现 ============================ */
 
-function createTursoBackend(url: string, authToken?: string): Backend {
+function createTursoBackendImpl(url: string, authToken?: string): Backend {
   const client: TursoClient = createClient({
     url,
     authToken,
@@ -183,9 +198,9 @@ export function getBackend(
   if (shouldUseTurso()) {
     const url = cloudUrl || process.env.TURSO_DATABASE_URL;
     if (!url) throw new Error(`cloud mode requires TURSO_DATABASE_URL for "${key}"`);
-    backend = createTursoBackend(url, cloudToken ?? process.env.TURSO_AUTH_TOKEN);
+    backend = createTursoBackendImpl(url, cloudToken ?? process.env.TURSO_AUTH_TOKEN);
   } else {
-    backend = createLocalBackend(resolve(file), options);
+    backend = createLocalBackendImpl(resolve(file), options);
   }
 
   backends.set(key, backend);

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { getBackend, ensureSchema, closeBackend, type Backend, type Row } from './db';
+import { CONTENT_SCHEMA as SCHEMA } from './schemas';
 import { photos as seedPhotos, type Photo, type PhotoExif, type PhotoSeries } from '../data/photos';
 import { essays as seedEssays, type Essay } from '../data/essays';
 import { books as seedBooks, type Book } from '../data/books';
@@ -15,41 +16,8 @@ import { friendLinks as seedLinks, type FriendLink } from '../data/links';
 const DB_KEY = 'content';
 const DB_FILE = () => process.env.CONTENT_DB ?? './.data/content.sqlite';
 
-const SCHEMA: string[] = [
-  `CREATE TABLE IF NOT EXISTS settings (
-    key TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-  )`,
-  `CREATE TABLE IF NOT EXISTS content_records (
-    id TEXT PRIMARY KEY,
-    type TEXT NOT NULL,
-    slug TEXT NOT NULL,
-    title TEXT NOT NULL,
-    data TEXT NOT NULL,
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL,
-    UNIQUE (type, slug)
-  )`,
-  `CREATE INDEX IF NOT EXISTS content_records_type_idx ON content_records (type, sort_order)`,
-  `CREATE TABLE IF NOT EXISTS photos (
-    id TEXT PRIMARY KEY,
-    slug TEXT NOT NULL UNIQUE,
-    title TEXT NOT NULL,
-    src TEXT NOT NULL,
-    alt TEXT NOT NULL,
-    width INTEGER NOT NULL DEFAULT 1200,
-    height INTEGER NOT NULL DEFAULT 800,
-    series TEXT NOT NULL,
-    taken_at TEXT NOT NULL,
-    note TEXT NOT NULL DEFAULT '',
-    badge TEXT NOT NULL DEFAULT '',
-    exif TEXT NOT NULL DEFAULT '{}',
-    sort_order INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-  )`,
-];
+/** 建表 schema 的单一来源见 schemas.ts。 */
+export { CONTENT_SCHEMA as SCHEMA } from './schemas';
 
 let instance: Backend | null = null;
 let schemaReady: Promise<void> | null = null;

@@ -10,7 +10,7 @@ export const GET: APIRoute = async ({ request }) => {
   const denied = requireAdmin(request);
   if (denied) return denied;
 
-  const status = kugouLoginStatus();
+  const status = await kugouLoginStatus();
   let playlists: Awaited<ReturnType<typeof listKugouPlaylists>> = [];
   let playlist: Awaited<ReturnType<typeof getAccountPlaylist>> | null = null;
   let error = '';

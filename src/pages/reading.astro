@@ -14,7 +14,7 @@ const albums = await listAlbums();
 const tracks = await listTracks();
 
 const PLAYLIST_SLUG = 'kugou';
-const kugouConfigured = isKugouConfigured();
+const kugouConfigured = await isKugouConfigured();
 
 const webnovelCount = books.filter((book) => book.category === 'webnovel').length;
 const suspenseCount = books.filter((book) => book.category === 'suspense').length;

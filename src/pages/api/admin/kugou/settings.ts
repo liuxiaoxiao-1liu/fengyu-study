@@ -24,7 +24,7 @@ export const POST: APIRoute = async ({ request }) => {
     if (!playlists.some((playlist) => playlist.name.trim().toLowerCase() === name.toLowerCase())) {
       return json({ ok: false, error: 'playlist_not_found' }, 404);
     }
-    saveKugouSettings({ playlistName: name });
+    await saveKugouSettings({ playlistName: name });
     resetKugouRuntime();
     return json({ ok: true, playlistName: name });
   } catch (cause) {

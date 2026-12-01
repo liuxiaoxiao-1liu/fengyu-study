@@ -115,8 +115,8 @@ export async function checkQrLogin(key: string): Promise<QrCheckResult> {
   if (body?.status !== 1) throw new Error(`kugou_qr_check_failed:${body?.error_code ?? 'unknown'}`);
   const status = Number(data.status);
   if (status === 4 && data.token && data.userid) {
-    const previous = getKugouSession();
-    saveKugouSession({
+    const previous = await getKugouSession();
+    await saveKugouSession({
       userid: String(data.userid),
       token: String(data.token),
       vipToken: previous?.vipToken || process.env.KUGOU_VIP_TOKEN || '',
@@ -147,28 +147,34 @@ export function maskUserid(userid: string): string {
   return `${userid.slice(0, 3)}***${userid.slice(-3)}`;
 }
 
-export function kugouLoginStatus(): {
+export async function kugouLoginStatus(): Promise<{
   configured: boolean;
   source: 'file' | 'env' | null;
   userid: string | null;
   playlistName: string;
   sessionFile: boolean;
-} {
-  const config = readKugouConfig();
-  const playlistName = (readKugouSettings().playlistName || process.env.KUGOU_PLAYLIST_NAME || '').trim();
+}> {
+  const config = await readKugouConfig();
+  const playlistName = ((await readKugouSettings()).playlistName || process.env.KUGOU_PLAYLIST_NAME || '').trim();
   if (!config) {
-    return { configured: false, source: null, userid: null, playlistName, sessionFile: Boolean(getKugouSession()) };
+    return {
+      configured: false,
+      source: null,
+      userid: null,
+      playlistName,
+      sessionFile: Boolean(await getKugouSession()),
+    };
   }
   return {
     configured: true,
     source: config.source,
     userid: maskUserid(config.userid),
     playlistName,
-    sessionFile: Boolean(getKugouSession()),
+    sessionFile: Boolean(await getKugouSession()),
   };
 }
 
-export function kugouLogout(): void {
-  disableKugouSession();
+export async function kugouLogout(): Promise<void> {
+  await disableKugouSession();
   resetKugouRuntime();
 }

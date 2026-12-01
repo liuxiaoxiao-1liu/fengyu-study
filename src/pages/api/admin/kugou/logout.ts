@@ -8,6 +8,6 @@ export const prerender = false;
 export const POST: APIRoute = async ({ request }) => {
   const denied = requireAdmin(request);
   if (denied) return denied;
-  kugouLogout();
+  await kugouLogout();
   return json({ ok: true });
 };

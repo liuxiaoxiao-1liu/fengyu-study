@@ -65,12 +65,12 @@ const DFID_TTL_MS = 30 * 60 * 1000;
 let dfidCache: { value: string; at: number } | null = null;
 const urlCache = new Map<string, { url: string; at: number }>();
 
-function readConfig() {
-  return readKugouConfig();
+async function readConfig() {
+  return await readKugouConfig();
 }
 
-export function isKugouEnabled(): boolean {
-  return readConfig() !== null;
+export async function isKugouEnabled(): Promise<boolean> {
+  return (await readConfig()) !== null;
 }
 
 function baseCookie(config: KugouConfig, dfid: string): Record<string, string> {
@@ -124,7 +124,7 @@ export type KugouTrackRef = {
 
 /** 换一条可直接塞进 <audio src> 的酷狗 CDN 直链；失败抛错，由 API 转成 502。 */
 export async function resolveKugouUrl(track: KugouTrackRef): Promise<string> {
-  const config = readConfig();
+  const config = await readConfig();
   if (!config) throw new Error('kugou_disabled');
 
   const key = `${track.hash}:${track.albumAudioId}`;
@@ -177,13 +177,13 @@ export async function resolveKugouUrl(track: KugouTrackRef): Promise<string> {
 /** 站内只展示一个账号歌单；后台扫码后选择，或用 KUGOU_PLAYLIST_NAME 指定。未配置时为空。 */
 const PLAYLIST_SLUG = 'kugou';
 
-function playlistName(): string {
-  return (readKugouSettings().playlistName || process.env.KUGOU_PLAYLIST_NAME || '').trim();
+async function playlistName(): Promise<string> {
+  return ((await readKugouSettings()).playlistName || process.env.KUGOU_PLAYLIST_NAME || '').trim();
 }
 
 /** 供页面判断是否显示「去后台配置酷狗」的引导。 */
-export function isKugouConfigured(): boolean {
-  return isKugouEnabled() && playlistName() !== '';
+export async function isKugouConfigured(): Promise<boolean> {
+  return (await isKugouEnabled()) && (await playlistName()) !== '';
 }
 const PLAYLIST_CACHE_MS = 60 * 1000;
 const PLAYLIST_PAGE_SIZE = 100;
@@ -235,9 +235,9 @@ function normalizeSong(song: RawPlaylistSong): AccountPlaylistTrack {
 }
 
 async function fetchAccountPlaylist(): Promise<AccountPlaylist> {
-  const config = readConfig();
+  const config = await readConfig();
   if (!config) throw new Error('kugou_disabled');
-  if (!playlistName()) throw new Error('playlist_not_configured');
+  if (!(await playlistName())) throw new Error('playlist_not_configured');
 
   // 歌单接口和 /song/url 一样依赖账号 cookie；dfid 缺失时先注册一个。
   const dfid = config.dfid || (await ensureDfid(config));
@@ -254,14 +254,14 @@ async function fetchAccountPlaylist(): Promise<AccountPlaylist> {
     throw new Error(`playlist_list_failed:${meta?.body?.error_code ?? 'unknown'}`);
   }
 
-  const wanted = playlistName().toLowerCase();
+  const wanted = (await playlistName()).toLowerCase();
   const info = (meta.body.data?.info ?? []).find(
     (item) =>
       String(item.name ?? '')
         .trim()
         .toLowerCase() === wanted,
   );
-  if (!info) throw new Error(`playlist_not_found:${playlistName()}`);
+  if (!info) throw new Error(`playlist_not_found:${await playlistName()}`);
 
   const total = Number(info.count) || 0;
   const tracks: AccountPlaylistTrack[] = [];
@@ -295,7 +295,7 @@ async function fetchAccountPlaylist(): Promise<AccountPlaylist> {
 
   return {
     slug: PLAYLIST_SLUG,
-    name: String(info.name ?? playlistName()),
+    name: String(info.name ?? (await playlistName())),
     total: tracks.length,
     tracks,
     fetchedAt: Date.now(),
@@ -307,11 +307,11 @@ async function fetchAccountPlaylist(): Promise<AccountPlaylist> {
  * 拉到一半失败时优先返回上一次成功结果，避免整页变空。
  */
 export async function getAccountPlaylist(force = false): Promise<AccountPlaylist> {
-  if (!playlistName()) throw new Error('playlist_not_configured');
+  if (!(await playlistName())) throw new Error('playlist_not_configured');
   if (
     !force &&
     playlistCache &&
-    playlistCache.name.toLowerCase() === playlistName().toLowerCase() &&
+    playlistCache.name.toLowerCase() === (await playlistName()).toLowerCase() &&
     Date.now() - playlistCache.fetchedAt < PLAYLIST_CACHE_MS
   ) {
     return playlistCache;
@@ -370,7 +370,7 @@ export type KugouPlaylistInfo = {
 
 /** 后台用：列出账号里的全部歌单（不改变站内当前歌单）。 */
 export async function listKugouPlaylists(): Promise<KugouPlaylistInfo[]> {
-  const config = readConfig();
+  const config = await readConfig();
   if (!config) throw new Error('kugou_disabled');
   const dfid = config.dfid || (await ensureDfid(config));
   const response = await userPlaylist({
@@ -400,7 +400,7 @@ export function resetKugouRuntime(): void {
 }
 
 async function activePlaylistInfo(): Promise<{ name: string; listid: number; count: number }> {
-  const config = readConfig();
+  const config = await readConfig();
   if (!config) throw new Error('kugou_disabled');
   const dfid = config.dfid || (await ensureDfid(config));
   const meta = await userPlaylist({
@@ -411,16 +411,16 @@ async function activePlaylistInfo(): Promise<{ name: string; listid: number; cou
     pagesize: 100,
   });
   if (meta?.body?.status !== 1) throw new Error(`playlist_list_failed:${meta?.body?.error_code ?? 'unknown'}`);
-  const wanted = playlistName().toLowerCase();
+  const wanted = (await playlistName()).toLowerCase();
   const info = (meta.body.data?.info ?? []).find(
     (item) =>
       String(item.name ?? '')
         .trim()
         .toLowerCase() === wanted,
   );
-  if (!info) throw new Error(`playlist_not_found:${playlistName()}`);
+  if (!info) throw new Error(`playlist_not_found:${await playlistName()}`);
   return {
-    name: String(info.name ?? playlistName()),
+    name: String(info.name ?? (await playlistName())),
     listid: Number(info.listid ?? 0),
     count: Number(info.count ?? 0),
   };
@@ -435,7 +435,7 @@ export type AddKugouTrackInput = {
 
 /** 后台：往当前站内歌单添加一首歌。 */
 export async function addKugouTrack(input: AddKugouTrackInput): Promise<void> {
-  const config = readConfig();
+  const config = await readConfig();
   if (!config) throw new Error('kugou_disabled');
   const hash = input.hash.trim().toLowerCase();
   if (!/^[a-f0-9]{32}$/.test(hash)) throw new Error('invalid_hash');
@@ -457,7 +457,7 @@ export async function addKugouTrack(input: AddKugouTrackInput): Promise<void> {
 
 /** 后台：从当前站内歌单移除一首歌（fileid 来自歌单列表）。 */
 export async function removeKugouTrack(fileid: number): Promise<void> {
-  const config = readConfig();
+  const config = await readConfig();
   if (!config) throw new Error('kugou_disabled');
   if (!Number.isFinite(fileid) || fileid <= 0) throw new Error('invalid_fileid');
   const info = await activePlaylistInfo();

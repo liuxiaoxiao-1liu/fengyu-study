@@ -17,7 +17,7 @@ const limiter = createRateLimiter({
  * 返回的是 CDN 直链，由浏览器 <audio> 直接播放；服务端不代理音频字节。
  */
 export const GET: APIRoute = async ({ request, url, clientAddress }) => {
-  if (!isKugouEnabled()) {
+  if (!(await isKugouEnabled())) {
     return json({ ok: false, error: 'kugou_disabled' }, 503);
   }
 

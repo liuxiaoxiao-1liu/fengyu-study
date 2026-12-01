@@ -1,0 +1,176 @@
+# 部署到 Vercel（云模式）
+
+风屿书房（Astro 7 + Node API + SQLite）可以部署到 Vercel Functions：
+Vercel 的函数实例没有共享可写文件系统，因此本地 SQLite / 文件上传 / 酷狗会话
+都不能持久化——云端模式把它们全部换成托管服务，**Docker 自托管路径保持完整可用**。
+
+| 数据                                                | 自托管（Docker/dev）          | Vercel 云端                   |
+| --------------------------------------------------- | ----------------------------- | ----------------------------- |
+| 留言/订阅/限流（letters, rate_limits, subscribers） | `.data/guestbook.sqlite`      | Turso 远程库（表同构）        |
+| 内容/照片/设置（content_records, photos, settings） | `.data/content.sqlite`        | 同一个 Turso 远程库           |
+| 图片上传                                            | `.data/uploads/`              | Vercel Blob（公开可读）       |
+| 酷狗会话/设置                                       | `.data/kugou-session.json` 等 | Turso 的 `kv` 表（key/value） |
+| 管理员凭据                                          | `.env`                        | Vercel 环境变量               |
+
+> 关键点：**云端是单一 Turso 库**。`TURSO_DATABASE_URL` 一个地址承载全部业务表，
+> guestbook/content/kv 三处读写共用它。
+
+## 1. 前置条件
+
+- GitHub 仓库（本说明以 `fengyu-study` 为例），已推到 GitHub
+- [Vercel](https://vercel.com) 账号，GitHub 授权后导入仓库
+- [Turso](https://turso.tech) 账号，创建一个数据库（免费档即可），记下 URL 与 token
+- 站点图片原文件（迁移时上传）所在目录，例如 Docker named volume 里 `/data/uploads`
+
+## 2. 创建 Turso 数据库
+
+```bash
+# turso CLI（或网页控制台）：
+turso db create fengyu-study
+turso db show fengyu-study --url      # 得到 libsql://xxx.turso.io
+turso db tokens create fengyu-study   # 得到 token
+```
+
+生产建议：用 `turso db replicate` 或付费档设置读取副本，降低冷启动延迟；
+本项目对延迟不敏感，免费档即可。
+
+## 3. Vercel 导入
+
+1. Vercel → Add New → Project → Import 你的 GitHub 仓库（分支 `main`）。
+2. Framework Preset 选 **Astro**（`vercel.json` 已声明 `framework: astro`）。
+3. Build Command 已由 `vercel.json` 指定为 `npm run vercel:build`；
+   Install Command 为 `npm install --no-audit --no-fund`。
+4. 进 Settings → Environment Variables 配置下面清单。
+
+### 环境变量清单
+
+| 变量                                      | 必填   | 说明                                                                                        |
+| ----------------------------------------- | ------ | ------------------------------------------------------------------------------------------- |
+| `TURSO_DATABASE_URL`                      | ✅     | Turso 库 URL（`libsql://xxx.turso.io`）——**存在即触发云模式**                               |
+| `TURSO_AUTH_TOKEN`                        | 看库   | Turso token；本地（无鉴权）Turso 可不填，远程库必填                                         |
+| `BLOB_READ_WRITE_TOKEN`                   | 上传用 | Vercel Blob store 的读写 token。在 **Storage → Blob → 创建 store** 后系统自动注入，无需手填 |
+| `PUBLIC_SITE_URL`                         | 推荐   | 站点对外地址，例如 `https://fengyu.vercel.app`，用于 sitemap/RSS 绝对链接                   |
+| `ADMIN_USER`                              | ✅     | 管理员用户名                                                                                |
+| `ADMIN_PASSWORD_HASH`                     | ✅     | scrypt 哈希（本地 `npm run setup` 生成后抄过来；不含明文密码）                              |
+| `ADMIN_SESSION_SECRET`                    | ✅     | 会话签名密钥（`npm run setup` 生成）                                                        |
+| `KUGOU_TOKEN` / `KUGOU_USERID`            | 可选   | 酷狗登录态，**env 回落**：云端会话若已在 `kv` 表则优先，env 兜底                            |
+| `KUGOU_VIP_TOKEN` / `KUGOU_VIP_TYPE`      | 可选   | 酷狗 VIP 态                                                                                 |
+| `KUGOU_MID` / `KUGOU_GUID` / `KUGOU_DFID` | 可选   | 酷狗设备标识                                                                                |
+
+> **不要在 Vercel 填** `GUESTBOOK_DB` / `CONTENT_DB` / `CONTENT_UPLOADS` /
+> `KUGOU_SESSION_FILE` / `KUGOU_SETTINGS_FILE` —— 这些是自托管文件路径，
+> 云端一律忽略。
+
+生成管理员凭据（在本地仓库目录）：
+
+```bash
+npm install
+npm run setup          # 交互生成 .env
+cat .env               # 抄 ADMIN_USER / ADMIN_PASSWORD_HASH / ADMIN_SESSION_SECRET
+```
+
+（`.env` 已被 .gitignore 排除，不会提交。）
+
+## 4. 迁移数据（自托管 → 云端）
+
+先做 **dry-run** 看本地库各表规模，不连云端：
+
+```bash
+# 生产数据在 Docker named volume：
+#   docker volume inspect fengyu_guestbook-data 找到挂载点
+#   （或从容器内看：/data/guestbook.sqlite、/data/content.sqlite、/data/uploads）
+npm run migrate:turso -- \
+  --guestbook /path/to/guestbook.sqlite \
+  --content /path/to/content.sqlite \
+  --dry-run
+```
+
+正式迁移（先配好 `TURSO_DATABASE_URL` 与 `TURSO_AUTH_TOKEN` 环境变量，或用参数传入）：
+
+```bash
+TURSO_AUTH_TOKEN=xxx npm run migrate:turso -- \
+  --turso-url libsql://fengyu-study.turso.io \
+  --guestbook /path/to/guestbook.sqlite \
+  --content /path/to/content.sqlite \
+  --uploads /path/to/uploads \
+  --blob-token $BLOB_READ_WRITE_TOKEN
+```
+
+迁移脚本会：
+
+- 用统一 schema 在 Turso **幂等建表**（`CREATE TABLE IF NOT EXISTS`），
+  与你本地 schema 完全同构；
+- 逐表 `INSERT OR REPLACE` 分批事务（letters / rate_limits / subscribers /
+  content_records / photos / settings）；
+- `settings` **整表覆盖**：防止云端首连时 seed 逻辑把本地已删除的
+  种子记录重新插回（seed 幂等基于 manifest 键）；
+- 把 `/api/media/photos/…` 的本地图片**上传到 Vercel Blob**，
+  并把 `photos.src` 重写为该 Blob 的公开 URL；
+- 不带 `--blob-token`（或 `--no-blob`）时保留原 `src`——
+  则这些图片在云端会 404，需另行处理或重新上传。
+
+全部表迁移完成后，云端首次访问会因内容库已有 `settings` manifest
+而**跳过 seed**（不会重复插入种子内容）。
+
+## 5. 节点运行时（Node 26）
+
+- 项目要求 `engines.node >= 26`，Vercel 平台 Node 26 LTS 已 GA 且为新项目默认。
+- `@astrojs/vercel` 的适配器版本表目前只认到 `nodejs24.x`，写入的
+  `.vc-config.json` 会是 `nodejs24.x`。
+- 本项目用构建后钩子修正：`npm run vercel:build` 在 Astro 构建完成后
+  扫描 `.vercel/output/functions`，把每个 `nodejs*` runtime patch 成
+  `package.json engines.node` 指定的大版本（`>=22` 才 patch）。
+
+你可以部署后在 **Deployments → 某一部署 → Function** 里确认 runtime 为 `nodejs26.x`；
+本地执行 `node scripts/verify-vercel-build.mjs` 可直接断言（CI 也会跑）。
+
+## 6. 文件上传的限制与行为
+
+- Vercel Blob 单次服务器上传请求体上限 **4.5 MB**（平台限制，非本应用限制）；
+  应用层云端也把上传上限设为 4 MB（本地/Docker 仍为 8 MB）。
+- 上传走 `api/admin` 鉴权后的 `PUT`，文件名保留（`addRandomSuffix: false`），
+  可在 Blob store 后台管理。
+- 种子照片（`/images/photos/*.jpg`）是构建期静态资源，**不受影响**；
+  只有后台上传的照片走 Blob。
+
+## 7. 冷启动与无状态注意事项
+
+Serverless 函数实例会随时回收，以下**进程内内存缓存/状态在冷启动后丢失**（可接受）：
+
+- 酷狗会话读取的内存缓存（每次冷启动多一次 `kv` 表查询，数据本身在 Turso 不丢）；
+- 酷狗二维码状态 `qrStates`：**扫码登录的中途状态会丢**，刷新页面重新扫码即可；
+- `dfid` / 歌单 URL / 播放列表的内存缓存：冷启动后重新计算一次；
+- 内存 IP 限流器（留言/订阅）：冷启动后重置，不构成安全漏洞（还有 DB 层检查）。
+
+因此：**不要依赖内存缓存做持久化判断**。数据一律在 Turso/Blob。
+
+## 8. 验证部署
+
+部署完成后（`https://<project>.vercel.app`）：
+
+```bash
+# 冒烟测试（本地，需要真实 env；或直接浏览器验证）
+curl -s https://<project>.vercel.app/ | grep -o '<title>[^<]*</title>'
+curl -s https://<project>.vercel.app/guestbook/
+curl -s -o /dev/null -w '%{http_code}\n' https://<project>.vercel.app/api/rss.xml
+# 后台
+open https://<project>.vercel.app/admin/
+```
+
+公开留言应能正常提交；在后台发布一条内容应持久化（刷新仍在，跨实例仍在）。
+
+## 9. 回滚与自托管
+
+- Vercel 部署与 Docker 自托管共用同一份代码，只是数据后端不同；
+  想全量回到自托管：把云库 `INSERT OR REPLACE` 回本地即可
+  （脚本方向反过来，或直接用 Turso 控制台导出 SQL 导入本地）。
+- 本仓库不要求删除任何自托管文件；`deploy:docker` / compose 路径原样可用。
+
+## 相关文件
+
+- `astro.config.mjs` —— 按 `TURSO_DATABASE_URL || VERCEL` 切换 adapter
+- `vercel.json` —— 构建/安装命令、framework 声明
+- `scripts/vercel-build.mjs` —— 构建后 runtime patch
+- `scripts/verify-vercel-build.mjs` —— CI 用的构建 + patch 断言
+- `scripts/migrate-turso.mjs` —— 本地 → Turso 迁移脚本
+- `src/lib/db.ts` / `src/lib/schemas.ts` —— 统一后端与建表 schema 单一来源

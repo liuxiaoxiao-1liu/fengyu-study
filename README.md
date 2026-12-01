@@ -25,7 +25,8 @@ npm run dev        # http://localhost:4321/
 
 - `npm run setup` 生成 `ADMIN_USER` / `ADMIN_PASSWORD_HASH` / `ADMIN_SESSION_SECRET` 写入 `.env`，密码不回显、不打印；
 - 酷狗音乐是**可选**的：不配置时读听页显示「未连接酷狗账号」，登录 `/admin/` 扫码后才会同步歌单；
-- 详细步骤、改成自己站点、部署与安全清单见 [docs/SELF_HOST.md](docs/SELF_HOST.md)。
+- 详细步骤、改成自己站点、部署与安全清单见 [docs/SELF_HOST.md](docs/SELF_HOST.md)；
+- 部署到 Vercel 云模式（Turso + Blob，数据迁移见文档）见 [docs/DEPLOY_VERCEL.md](docs/DEPLOY_VERCEL.md)。
 
 ## 运行架构（2026-10 起）
 

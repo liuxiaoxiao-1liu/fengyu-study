@@ -29,24 +29,24 @@ beforeEach(async () => {
   contentDb = await import('../src/lib/content-db');
 });
 
-afterEach(() => {
-  contentDb.closeContentDb();
+afterEach(async () => {
+  await contentDb.closeContentDb();
   delete process.env.CONTENT_DB;
   rmSync(dir, { recursive: true, force: true });
 });
 
 describe('content database', () => {
-  it('seeds content records and photos once', () => {
-    expect(contentDb.listEssays().length).toBeGreaterThan(0);
-    expect(contentDb.listBooks().length).toBeGreaterThan(0);
-    expect(contentDb.listPhotoRecords().length).toBeGreaterThan(0);
-    const firstCount = contentDb.listEssays().length;
-    expect(contentDb.listEssays()).toHaveLength(firstCount);
+  it('seeds content records and photos once', async () => {
+    expect((await contentDb.listEssays()).length).toBeGreaterThan(0);
+    expect((await contentDb.listBooks()).length).toBeGreaterThan(0);
+    expect((await contentDb.listPhotoRecords()).length).toBeGreaterThan(0);
+    const firstCount = (await contentDb.listEssays()).length;
+    expect(await contentDb.listEssays()).toHaveLength(firstCount);
   });
 
-  it('writes a versioned seed manifest instead of a timestamp', () => {
-    contentDb.listEssays();
-    contentDb.closeContentDb();
+  it('writes a versioned seed manifest instead of a timestamp', async () => {
+    await contentDb.listEssays();
+    await contentDb.closeContentDb();
     const raw = new DatabaseSync(dbPath);
     const row = raw.prepare("SELECT value FROM settings WHERE key = 'records_seeded_essays'").get() as
       { value: string } | undefined;
@@ -57,17 +57,17 @@ describe('content database', () => {
     expect(manifest.slugs).toContain('why-webnovels-and-old-songs');
   });
 
-  it('supports create, update and delete', () => {
-    const created = contentDb.createContentRecord('essays', {
+  it('supports create, update and delete', async () => {
+    const created = await contentDb.createContentRecord('essays', {
       slug: 'test-entry',
       title: '测试条目',
       data: essayData,
       sortOrder: 10,
     });
     expect(created.slug).toBe('test-entry');
-    expect(contentDb.getContentRecordBySlug('essays', 'test-entry')?.id).toBe(created.id);
+    expect((await contentDb.getContentRecordBySlug('essays', 'test-entry'))?.id).toBe(created.id);
 
-    const updated = contentDb.updateContentRecord('essays', created.id, {
+    const updated = await contentDb.updateContentRecord('essays', created.id, {
       slug: 'test-entry-2',
       title: '测试条目 2',
       data: { ...essayData, title: '测试条目 2', slug: 'test-entry-2' },
@@ -76,7 +76,7 @@ describe('content database', () => {
     expect(updated?.slug).toBe('test-entry-2');
     expect(updated?.sortOrder).toBe(11);
 
-    expect(contentDb.deleteContentRecord('essays', created.id)).toBe(true);
-    expect(contentDb.getContentRecord('essays', created.id)).toBeNull();
+    expect(await contentDb.deleteContentRecord('essays', created.id)).toBe(true);
+    expect(await contentDb.getContentRecord('essays', created.id)).toBeNull();
   });
 });

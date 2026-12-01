@@ -13,28 +13,29 @@ export type SubscriberRow = {
  * 幂等入库：同一个邮箱（COLLATE NOCASE）重复提交不会新增行。
  * 返回 created=false 表示这次是重复订阅。
  */
-export function addSubscriber(email: string, source = 'quarterly'): { created: boolean } {
-  const db = getDb();
-  const result = db
-    .prepare(
-      `INSERT INTO subscribers (email, created_at, source, confirmed)
-       VALUES (?, ?, ?, 0)
-       ON CONFLICT DO NOTHING`,
-    )
-    .run(email, new Date().toISOString(), source);
+export async function addSubscriber(email: string, source = 'quarterly'): Promise<{ created: boolean }> {
+  const db = await getDb();
+  const { changes } = await db.exec(
+    `INSERT INTO subscribers (email, created_at, source, confirmed)
+     VALUES (?, ?, ?, 0)
+     ON CONFLICT DO NOTHING`,
+    [email, new Date().toISOString(), source],
+  );
 
-  return { created: Number(result.changes) > 0 };
+  return { created: changes > 0 };
 }
 
-export function listSubscribers(): SubscriberRow[] {
-  const db = getDb();
-  return db
-    .prepare('SELECT email, created_at, source, confirmed FROM subscribers ORDER BY created_at ASC')
-    .all() as unknown as SubscriberRow[];
+export async function listSubscribers(): Promise<SubscriberRow[]> {
+  const db = await getDb();
+  const { rows } = await db.exec(
+    'SELECT email, created_at, source, confirmed FROM subscribers ORDER BY created_at ASC',
+    [],
+  );
+  return rows as unknown as SubscriberRow[];
 }
 
-export function countSubscribers(): number {
-  const db = getDb();
-  const row = db.prepare('SELECT COUNT(*) AS count FROM subscribers').get() as { count: number } | undefined;
-  return row?.count ?? 0;
+export async function countSubscribers(): Promise<number> {
+  const db = await getDb();
+  const { rows } = await db.exec('SELECT COUNT(*) AS count FROM subscribers', []);
+  return Number(rows[0]?.count ?? 0);
 }

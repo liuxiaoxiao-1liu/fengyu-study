@@ -1,14 +1,47 @@
-import { mkdirSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
+import { getBackend, ensureSchema, type Backend } from './db';
 
 /**
- * 留言数据库：单文件 SQLite，默认落在项目内 .data/，
- * 容器里通过 GUESTBOOK_DB=/data/guestbook.sqlite 指到挂载卷。
+ * 留言数据库：本地为单文件 SQLite（.data/guestbook.sqlite 或 GUESTBOOK_DB），
+ * 云上（Vercel）为 Turso 远程库（TURSO_DATABASE_URL）。全部读写走统一后端。
  */
-const DB_PATH = resolve(process.env.GUESTBOOK_DB ?? './.data/guestbook.sqlite');
 
-let instance: DatabaseSync | null = null;
+const DB_KEY = 'guestbook';
+const DB_FILE = () => process.env.GUESTBOOK_DB ?? './.data/guestbook.sqlite';
+
+const SCHEMA: string[] = [
+  `CREATE TABLE IF NOT EXISTS letters (
+    id TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    station TEXT NOT NULL DEFAULT '',
+    message TEXT NOT NULL,
+    tag TEXT NOT NULL DEFAULT '网文同好',
+    is_private INTEGER NOT NULL DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'approved'
+      CHECK (status IN ('pending', 'approved', 'hidden')),
+    ip_hash TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    reply TEXT NOT NULL DEFAULT '',
+    replied_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS letters_public_idx
+    ON letters (created_at DESC)
+    WHERE status = 'approved' AND is_private = 0`,
+  `CREATE INDEX IF NOT EXISTS letters_status_idx
+    ON letters (status, created_at DESC)`,
+  `CREATE TABLE IF NOT EXISTS rate_limits (
+    ip_hash TEXT PRIMARY KEY,
+    last_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS subscribers (
+    email TEXT PRIMARY KEY COLLATE NOCASE,
+    created_at TEXT NOT NULL,
+    source TEXT NOT NULL DEFAULT 'quarterly',
+    confirmed INTEGER NOT NULL DEFAULT 0
+  )`,
+];
+
+let instance: Backend | null = null;
+let schemaReady: Promise<void> | null = null;
 
 export type LetterStatus = 'pending' | 'approved' | 'hidden';
 
@@ -53,107 +86,67 @@ export function isLetterStatus(value: unknown): value is LetterStatus {
   return typeof value === 'string' && (LETTER_STATUSES as readonly string[]).includes(value);
 }
 
-function tableColumns(db: DatabaseSync, table: string): Set<string> {
-  const rows = db.prepare(`PRAGMA table_info(${table})`).all() as unknown as { name: string }[];
-  return new Set(rows.map((row) => row.name));
-}
-
-/**
- * 幂等迁移：老库的 letters 表没有 reply / replied_at，先看 PRAGMA 再加列。
- * 新库在 CREATE TABLE 里已经带上了这两列，这里会直接跳过。
- */
-function migrateLettersTable(db: DatabaseSync): void {
-  const columns = tableColumns(db, 'letters');
-
-  if (!columns.has('reply')) {
-    db.exec("ALTER TABLE letters ADD COLUMN reply TEXT NOT NULL DEFAULT ''");
+export async function getDb(): Promise<Backend> {
+  if (instance) {
+    await schemaReady;
+    return instance;
   }
 
-  if (!columns.has('replied_at')) {
-    db.exec('ALTER TABLE letters ADD COLUMN replied_at TEXT');
-  }
-}
+  const backend = getBackend(DB_KEY, DB_FILE(), {
+    schema: SCHEMA,
+    setup(db) {
+      // 与原版一致：打开即设 WAL / busy_timeout / foreign_keys。
+      db.exec('PRAGMA journal_mode = WAL');
+      db.exec('PRAGMA busy_timeout = 5000');
+      db.exec('PRAGMA foreign_keys = ON');
+      // 本地旧库迁移：PRAGMA 查列，缺 reply/replied_at 才补（与旧版一致）。
+      try {
+        const rows = db.prepare(`PRAGMA table_info(letters)`).all() as unknown as { name: string }[];
+        const columns = new Set(rows.map((row) => row.name));
+        if (!columns.has('reply')) {
+          db.exec(`ALTER TABLE letters ADD COLUMN reply TEXT NOT NULL DEFAULT ''`);
+        }
+        if (!columns.has('replied_at')) {
+          db.exec(`ALTER TABLE letters ADD COLUMN replied_at TEXT`);
+        }
+      } catch {
+        // 表还没建（首次），schema 会负责建表；无迁移可做。
+      }
+    },
+  });
 
-export function getDb(): DatabaseSync {
-  if (instance) return instance;
-
-  mkdirSync(dirname(DB_PATH), { recursive: true });
-  const db = new DatabaseSync(DB_PATH);
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    PRAGMA busy_timeout = 5000;
-    PRAGMA foreign_keys = ON;
-
-    CREATE TABLE IF NOT EXISTS letters (
-      id TEXT PRIMARY KEY,
-      name TEXT NOT NULL,
-      station TEXT NOT NULL DEFAULT '',
-      message TEXT NOT NULL,
-      tag TEXT NOT NULL DEFAULT '网文同好',
-      is_private INTEGER NOT NULL DEFAULT 0,
-      status TEXT NOT NULL DEFAULT 'approved'
-        CHECK (status IN ('pending', 'approved', 'hidden')),
-      ip_hash TEXT NOT NULL,
-      created_at TEXT NOT NULL,
-      reply TEXT NOT NULL DEFAULT '',
-      replied_at TEXT
-    );
-
-    CREATE INDEX IF NOT EXISTS letters_public_idx
-      ON letters (created_at DESC)
-      WHERE status = 'approved' AND is_private = 0;
-
-    CREATE INDEX IF NOT EXISTS letters_status_idx
-      ON letters (status, created_at DESC);
-
-    CREATE TABLE IF NOT EXISTS rate_limits (
-      ip_hash TEXT PRIMARY KEY,
-      last_at INTEGER NOT NULL
-    );
-
-    CREATE TABLE IF NOT EXISTS subscribers (
-      email TEXT PRIMARY KEY COLLATE NOCASE,
-      created_at TEXT NOT NULL,
-      source TEXT NOT NULL DEFAULT 'quarterly',
-      confirmed INTEGER NOT NULL DEFAULT 0
-    );
-  `);
-
-  migrateLettersTable(db);
-
-  instance = db;
+  instance = backend;
+  schemaReady = ensureSchema(backend, SCHEMA);
+  await schemaReady;
   return instance;
 }
 
-export function listPublicLetters(limit = 60): { messages: PublicLetter[]; total: number } {
-  const db = getDb();
-  const rows = db
-    .prepare(
-      `SELECT id, name, station, message, tag, reply, replied_at, created_at
-         FROM letters
-        WHERE status = 'approved' AND is_private = 0
-        ORDER BY created_at DESC
-        LIMIT ?`,
-    )
-    .all(limit) as unknown as PublicLetter[];
+export async function listPublicLetters(limit = 60): Promise<{ messages: PublicLetter[]; total: number }> {
+  const db = await getDb();
+  const { rows } = await db.exec(
+    `SELECT id, name, station, message, tag, reply, replied_at, created_at
+       FROM letters
+      WHERE status = 'approved' AND is_private = 0
+      ORDER BY created_at DESC
+      LIMIT ?`,
+    [limit],
+  );
+  const messages = rows as unknown as PublicLetter[];
 
-  const row = db
-    .prepare(
-      `SELECT COUNT(*) AS total
-         FROM letters
-        WHERE status = 'approved' AND is_private = 0`,
-    )
-    .get() as { total: number } | undefined;
+  const totalRow = await db.exec(
+    `SELECT COUNT(*) AS total
+       FROM letters
+      WHERE status = 'approved' AND is_private = 0`,
+    [],
+  );
+  const total = Number(totalRow.rows[0]?.total ?? 0);
 
-  return { messages: rows, total: row?.total ?? 0 };
+  return { messages, total };
 }
 
-export function getLetterCounts(): LetterCounts {
-  const db = getDb();
-  const rows = db.prepare('SELECT status, COUNT(*) AS count FROM letters GROUP BY status').all() as unknown as {
-    status: string;
-    count: number;
-  }[];
+export async function getLetterCounts(): Promise<LetterCounts> {
+  const db = await getDb();
+  const { rows } = await db.exec('SELECT status, COUNT(*) AS count FROM letters GROUP BY status', []);
 
   const counts: LetterCounts = {
     total: 0,
@@ -166,85 +159,81 @@ export function getLetterCounts(): LetterCounts {
   };
 
   for (const row of rows) {
-    counts.total += row.count;
-    if (row.status === 'approved') counts.approved = row.count;
-    else if (row.status === 'pending') counts.pending = row.count;
-    else if (row.status === 'hidden') counts.hidden = row.count;
+    const count = Number(row.count);
+    counts.total += count;
+    if (row.status === 'approved') counts.approved = count;
+    else if (row.status === 'pending') counts.pending = count;
+    else if (row.status === 'hidden') counts.hidden = count;
   }
 
-  const replied = db.prepare("SELECT COUNT(*) AS count FROM letters WHERE reply <> ''").get() as
-    { count: number } | undefined;
-  counts.replied = replied?.count ?? 0;
+  const repliedRow = await db.exec("SELECT COUNT(*) AS count FROM letters WHERE reply <> ''", []);
+  counts.replied = Number(repliedRow.rows[0]?.count ?? 0);
 
-  const publicStats = db
-    .prepare(
-      `SELECT COUNT(*) AS total,
-              COALESCE(SUM(CASE WHEN reply <> '' THEN 1 ELSE 0 END), 0) AS replied
-         FROM letters
-        WHERE status = 'approved' AND is_private = 0`,
-    )
-    .get() as { total: number; replied: number } | undefined;
-  counts.publicTotal = publicStats?.total ?? 0;
-  counts.publicReplied = publicStats?.replied ?? 0;
+  const publicRow = await db.exec(
+    `SELECT COUNT(*) AS total,
+            COALESCE(SUM(CASE WHEN reply <> '' THEN 1 ELSE 0 END), 0) AS replied
+       FROM letters
+      WHERE status = 'approved' AND is_private = 0`,
+    [],
+  );
+  counts.publicTotal = Number(publicRow.rows[0]?.total ?? 0);
+  counts.publicReplied = Number(publicRow.rows[0]?.replied ?? 0);
 
   return counts;
 }
 
-export function listAdminLetters(
+export async function listAdminLetters(
   status: LetterStatus | 'all' = 'all',
   limit = 200,
-): { letters: AdminLetter[]; counts: LetterCounts } {
-  const db = getDb();
+): Promise<{ letters: AdminLetter[]; counts: LetterCounts }> {
+  const db = await getDb();
   const where = status === 'all' ? '' : 'WHERE status = ?';
   const params: (string | number)[] = status === 'all' ? [limit] : [status, limit];
 
-  const letters = db
-    .prepare(
-      `SELECT id, name, station, message, tag, is_private, status,
-              reply, replied_at, created_at
-         FROM letters
-         ${where}
-        ORDER BY created_at DESC
-        LIMIT ?`,
-    )
-    .all(...params) as unknown as AdminLetter[];
+  const { rows } = await db.exec(
+    `SELECT id, name, station, message, tag, is_private, status,
+            reply, replied_at, created_at
+       FROM letters
+       ${where}
+      ORDER BY created_at DESC
+      LIMIT ?`,
+    params,
+  );
 
-  return { letters, counts: getLetterCounts() };
+  return { letters: rows as unknown as AdminLetter[], counts: await getLetterCounts() };
 }
 
-export function getAdminLetter(id: string): AdminLetter | null {
-  const db = getDb();
-  const row = db
-    .prepare(
-      `SELECT id, name, station, message, tag, is_private, status,
-              reply, replied_at, created_at
-         FROM letters
-        WHERE id = ?`,
-    )
-    .get(id) as unknown as AdminLetter | undefined;
-
-  return row ?? null;
+export async function getAdminLetter(id: string): Promise<AdminLetter | null> {
+  const db = await getDb();
+  const { rows } = await db.exec(
+    `SELECT id, name, station, message, tag, is_private, status,
+            reply, replied_at, created_at
+       FROM letters
+      WHERE id = ?`,
+    [id],
+  );
+  return (rows[0] as unknown as AdminLetter | undefined) ?? null;
 }
 
-export function listLettersForExport(): AdminLetter[] {
-  const db = getDb();
-  return db
-    .prepare(
-      `SELECT id, name, station, message, tag, is_private, status,
-              reply, replied_at, created_at
-         FROM letters
-        ORDER BY created_at ASC`,
-    )
-    .all() as unknown as AdminLetter[];
+export async function listLettersForExport(): Promise<AdminLetter[]> {
+  const db = await getDb();
+  const { rows } = await db.exec(
+    `SELECT id, name, station, message, tag, is_private, status,
+            reply, replied_at, created_at
+       FROM letters
+      ORDER BY created_at ASC`,
+    [],
+  );
+  return rows as unknown as AdminLetter[];
 }
 
 /**
  * 更新审核状态 / 房主回复。
  * 写回复时同步写 replied_at；把回复清空则把 replied_at 置空。
  */
-export function updateAdminLetter(id: string, patch: UpdateLetterPatch): AdminLetter | null {
-  const db = getDb();
-  if (!getAdminLetter(id)) return null;
+export async function updateAdminLetter(id: string, patch: UpdateLetterPatch): Promise<AdminLetter | null> {
+  const db = await getDb();
+  if (!(await getAdminLetter(id))) return null;
 
   const assignments: string[] = [];
   const values: (string | null)[] = [];
@@ -263,25 +252,26 @@ export function updateAdminLetter(id: string, patch: UpdateLetterPatch): AdminLe
 
   if (assignments.length === 0) return getAdminLetter(id);
 
-  db.prepare(`UPDATE letters SET ${assignments.join(', ')} WHERE id = ?`).run(...values, id);
+  await db.exec(`UPDATE letters SET ${assignments.join(', ')} WHERE id = ?`, [...values, id]);
   return getAdminLetter(id);
 }
 
 /** 永久删除一条留言（公开/悄悄话都适用），用于清理垃圾或测试内容。 */
-export function deleteAdminLetter(id: string): boolean {
-  const result = getDb().prepare('DELETE FROM letters WHERE id = ?').run(id);
-  return Number(result.changes) > 0;
+export async function deleteAdminLetter(id: string): Promise<boolean> {
+  const db = await getDb();
+  const { changes } = await db.exec('DELETE FROM letters WHERE id = ?', [id]);
+  return changes > 0;
 }
 
-export function secondsSinceLastPost(ipHash: string): number | null {
-  const db = getDb();
-  const row = db.prepare('SELECT last_at FROM rate_limits WHERE ip_hash = ?').get(ipHash) as
-    { last_at: number } | undefined;
-  if (!row) return null;
-  return Math.floor(Date.now() / 1000) - row.last_at;
+export async function secondsSinceLastPost(ipHash: string): Promise<number | null> {
+  const db = await getDb();
+  const { rows } = await db.exec('SELECT last_at FROM rate_limits WHERE ip_hash = ?', [ipHash]);
+  const row = rows[0] as { last_at?: number } | undefined;
+  if (!row || row.last_at === undefined) return null;
+  return Math.floor(Date.now() / 1000) - Number(row.last_at);
 }
 
-export function insertLetter(input: {
+export async function insertLetter(input: {
   id: string;
   name: string;
   station: string;
@@ -290,40 +280,34 @@ export function insertLetter(input: {
   isPrivate: boolean;
   ipHash: string;
   createdAt: string;
-}): void {
-  const db = getDb();
+}): Promise<void> {
+  const db = await getDb();
   const now = Math.floor(Date.now() / 1000);
 
-  db.exec('BEGIN IMMEDIATE');
-  try {
-    db.prepare(
-      `INSERT INTO rate_limits (ip_hash, last_at)
-       VALUES (?, ?)
-       ON CONFLICT(ip_hash) DO UPDATE SET last_at = excluded.last_at`,
-    ).run(input.ipHash, now);
-
+  await db.transaction([
+    {
+      sql: `INSERT INTO rate_limits (ip_hash, last_at)
+            VALUES (?, ?)
+            ON CONFLICT(ip_hash) DO UPDATE SET last_at = excluded.last_at`,
+      params: [input.ipHash, now],
+    },
     // 顺手清理一天前的限流记录，避免表无限增长
-    db.prepare('DELETE FROM rate_limits WHERE last_at < ?').run(now - 86400);
-
-    db.prepare(
-      `INSERT INTO letters
+    { sql: 'DELETE FROM rate_limits WHERE last_at < ?', params: [now - 86400] },
+    {
+      sql: `INSERT INTO letters
         (id, name, station, message, tag, is_private, status, ip_hash, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(
-      input.id,
-      input.name,
-      input.station,
-      input.message,
-      input.tag,
-      input.isPrivate ? 1 : 0,
-      input.isPrivate ? 'pending' : 'approved',
-      input.ipHash,
-      input.createdAt,
-    );
-
-    db.exec('COMMIT');
-  } catch (error) {
-    db.exec('ROLLBACK');
-    throw error;
-  }
+      params: [
+        input.id,
+        input.name,
+        input.station,
+        input.message,
+        input.tag,
+        input.isPrivate ? 1 : 0,
+        input.isPrivate ? 'pending' : 'approved',
+        input.ipHash,
+        input.createdAt,
+      ],
+    },
+  ]);
 }

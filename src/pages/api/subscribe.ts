@@ -51,7 +51,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       return json({ ok: false, error: 'rate_limited', message: '提交得太频繁了，过十分钟再试。' }, 429);
     }
 
-    const { created } = addSubscriber(email, 'quarterly');
+    const { created } = await addSubscriber(email, 'quarterly');
 
     return json({
       ok: true,

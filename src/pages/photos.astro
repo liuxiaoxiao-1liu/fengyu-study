@@ -10,7 +10,7 @@ import { listPhotos } from '../lib/content-db';
 
 export const prerender = false;
 
-const photos = listPhotos();
+const photos = await listPhotos();
 const series = SERIES_FILTERS.map((item) => ({
   ...item,
   count: photos.filter((photo) => photo.series === item.value).length,

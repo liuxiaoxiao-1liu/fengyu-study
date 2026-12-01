@@ -9,7 +9,7 @@ export const prerender = false;
 export const GET: APIRoute = async ({ request }) => {
   const denied = requireAdmin(request);
   if (denied) return denied;
-  return json({ ok: true, photos: listPhotoRecords() });
+  return json({ ok: true, photos: await listPhotoRecords() });
 };
 
 export const POST: APIRoute = async ({ request }) => {
@@ -30,7 +30,7 @@ export const POST: APIRoute = async ({ request }) => {
   if (!parsed.ok) return json({ ok: false, error: 'invalid_photo', message: parsed.error }, 422);
 
   try {
-    const photo = createPhoto(parsed.value);
+    const photo = await createPhoto(parsed.value);
     return json({ ok: true, photo }, 201);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

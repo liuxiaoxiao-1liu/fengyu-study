@@ -7,7 +7,7 @@ import { SITE } from '../../lib/site';
 export const prerender = false;
 
 const slug = Astro.params.slug ?? '';
-const sorted = listEssays();
+const sorted = await listEssays();
 const index = sorted.findIndex((item) => item.slug === slug);
 if (index < 0) return Astro.redirect('/essays/');
 

@@ -49,7 +49,7 @@ export const GET: APIRoute = async ({ request, url }) => {
 
   try {
     if (kind === 'letters') {
-      const letters = listLettersForExport();
+      const letters = await listLettersForExport();
 
       if (format === 'json') {
         const payload = {
@@ -86,7 +86,7 @@ export const GET: APIRoute = async ({ request, url }) => {
       });
     }
 
-    const subscribers = listSubscribers();
+    const subscribers = await listSubscribers();
 
     if (format === 'json') {
       const payload = {

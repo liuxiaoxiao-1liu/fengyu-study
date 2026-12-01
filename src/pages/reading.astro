@@ -9,9 +9,9 @@ import { isKugouConfigured } from '../lib/kugou';
 
 export const prerender = false;
 
-const books = listBooks();
-const albums = listAlbums();
-const tracks = listTracks();
+const books = await listBooks();
+const albums = await listAlbums();
+const tracks = await listTracks();
 
 const PLAYLIST_SLUG = 'kugou';
 const kugouConfigured = isKugouConfigured();

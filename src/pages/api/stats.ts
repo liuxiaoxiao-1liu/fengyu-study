@@ -10,7 +10,7 @@ export const prerender = false;
  */
 export const GET: APIRoute = async () => {
   try {
-    const letters = getLetterCounts();
+    const letters = await getLetterCounts();
     const replyRate = letters.publicTotal > 0 ? Math.round((letters.publicReplied / letters.publicTotal) * 100) : 0;
     return json({ ok: true, letters, replyRate });
   } catch (error) {

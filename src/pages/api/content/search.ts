@@ -29,7 +29,7 @@ export const GET: APIRoute = async () => {
     { title: '留言 & 时光信箱', href: '/guestbook/', kind: '页面', summary: '投递一枚字句，等它在夜里被拆封。' },
   ];
 
-  for (const essay of listEssays()) {
+  for (const essay of await listEssays()) {
     entries.push({
       title: essay.title,
       href: `/essays/${essay.slug}/`,
@@ -37,7 +37,7 @@ export const GET: APIRoute = async () => {
       summary: essay.summary,
     });
   }
-  for (const book of listBooks()) {
+  for (const book of await listBooks()) {
     entries.push({
       title: book.title,
       href: '/reading/#shelf',
@@ -45,7 +45,7 @@ export const GET: APIRoute = async () => {
       summary: `${book.author} · ${book.genre} · ${book.blurb}`,
     });
   }
-  for (const album of listAlbums()) {
+  for (const album of await listAlbums()) {
     entries.push({
       title: album.title,
       href: '/reading/#music',
@@ -53,7 +53,7 @@ export const GET: APIRoute = async () => {
       summary: `${album.artist} · ${album.tag}`,
     });
   }
-  for (const track of listTracks()) {
+  for (const track of await listTracks()) {
     entries.push({
       title: track.title,
       href: '/reading/#music',
@@ -61,7 +61,7 @@ export const GET: APIRoute = async () => {
       summary: `${track.artist} · ${track.album}${track.note ? ` · ${track.note}` : ''}`,
     });
   }
-  for (const photo of listPhotos()) {
+  for (const photo of await listPhotos()) {
     entries.push({
       title: photo.title,
       href: '/photos/#gallery',
@@ -69,7 +69,7 @@ export const GET: APIRoute = async () => {
       summary: `${SERIES_LABELS[photo.series]} · ${photo.note}`,
     });
   }
-  for (const quote of listQuotes()) {
+  for (const quote of await listQuotes()) {
     entries.push({
       title: quote.text,
       href: '/essays/#excerpt',
@@ -77,7 +77,7 @@ export const GET: APIRoute = async () => {
       summary: [quote.source, quote.work].filter(Boolean).join(' · '),
     });
   }
-  for (const link of listLinks()) {
+  for (const link of await listLinks()) {
     entries.push({
       title: link.title,
       href: link.url || '/guestbook/#friends',

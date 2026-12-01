@@ -10,8 +10,8 @@ import { listEssays, listQuotes } from '../lib/content-db';
 
 export const prerender = false;
 
-const essays = listEssays();
-const quotes = listQuotes();
+const essays = await listEssays();
+const quotes = await listQuotes();
 
 const sortedEssays = [...essays].sort((a, b) => b.date.localeCompare(a.date));
 const essayCount = sortedEssays.filter((essay) => essay.kind === 'essay').length;

@@ -25,7 +25,7 @@ export const GET: APIRoute = async ({ request, url }) => {
   const status: LetterStatus | 'all' = statusParam === 'all' || isLetterStatus(statusParam) ? statusParam : 'all';
 
   try {
-    const { letters, counts } = listAdminLetters(status, limit);
+    const { letters, counts } = await listAdminLetters(status, limit);
     return json({ ok: true, status, letters, counts });
   } catch (error) {
     console.error('[admin/letters] GET failed', error);

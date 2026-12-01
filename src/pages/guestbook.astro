@@ -10,7 +10,7 @@ import LettersList from '../components/guestbook/LettersList.astro';
 
 export const prerender = false;
 
-const links = listLinks();
+const links = await listLinks();
 ---
 
 <BaseLayout current="guestbook" title="留言">

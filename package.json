@@ -28,6 +28,9 @@
   },
   "dependencies": {
     "@astrojs/node": "^11.1.9",
+    "@astrojs/vercel": "^11.0.22",
+    "@libsql/client": "^0.18.0",
+    "@vercel/blob": "^2.9.0",
     "astro": "^7.4.2",
     "axios": "^1.20.0",
     "big-integer": "^1.6.52",

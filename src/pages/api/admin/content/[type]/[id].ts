@@ -23,7 +23,7 @@ export const PATCH: APIRoute = async ({ request, params }) => {
   const type = recordType(params.type);
   if (!type) return json({ ok: false, error: 'unknown_type' }, 404);
   const id = params.id;
-  if (!id || !getContentRecord(type, id)) return json({ ok: false, error: 'not_found' }, 404);
+  if (!id || !(await getContentRecord(type, id))) return json({ ok: false, error: 'not_found' }, 404);
 
   let body: Record<string, unknown>;
   try {
@@ -39,7 +39,7 @@ export const PATCH: APIRoute = async ({ request, params }) => {
   if (!parsed.ok) return json({ ok: false, error: 'invalid_record', message: parsed.error }, 422);
 
   try {
-    const record = updateContentRecord(type, id, parsed.value);
+    const record = await updateContentRecord(type, id, parsed.value);
     return record ? json({ ok: true, record }) : json({ ok: false, error: 'not_found' }, 404);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
@@ -56,5 +56,5 @@ export const DELETE: APIRoute = async ({ request, params }) => {
   if (!type) return json({ ok: false, error: 'unknown_type' }, 404);
   const id = params.id;
   if (!id) return json({ ok: false, error: 'not_found' }, 404);
-  return deleteContentRecord(type, id) ? json({ ok: true }) : json({ ok: false, error: 'not_found' }, 404);
+  return (await deleteContentRecord(type, id)) ? json({ ok: true }) : json({ ok: false, error: 'not_found' }, 404);
 };

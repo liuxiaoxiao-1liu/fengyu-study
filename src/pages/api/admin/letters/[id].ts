@@ -49,7 +49,7 @@ export const PATCH: APIRoute = async ({ request, params }) => {
   }
 
   try {
-    const letter = updateAdminLetter(id, patch);
+    const letter = await updateAdminLetter(id, patch);
     if (!letter) {
       return json({ ok: false, error: 'not_found' }, 404);
     }
@@ -68,7 +68,7 @@ export const DELETE: APIRoute = async ({ request, params }) => {
   if (!id) return json({ ok: false, error: 'missing_id' }, 400);
 
   try {
-    return deleteAdminLetter(id) ? json({ ok: true }) : json({ ok: false, error: 'not_found' }, 404);
+    return (await deleteAdminLetter(id)) ? json({ ok: true }) : json({ ok: false, error: 'not_found' }, 404);
   } catch (error) {
     console.error('[admin/letters/:id] DELETE failed', error);
     return json({ ok: false, error: 'server_error' }, 500);

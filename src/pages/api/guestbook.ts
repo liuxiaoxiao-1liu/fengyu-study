@@ -12,7 +12,7 @@ const RATE_LIMIT_SECONDS = 60;
 
 export const GET: APIRoute = async () => {
   try {
-    const { messages, total } = listPublicLetters(60);
+    const { messages, total } = await listPublicLetters(60);
     return json({ ok: true, messages, total });
   } catch (error) {
     console.error('[guestbook] GET failed', error);
@@ -56,7 +56,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     const ip = clientIp(request, clientAddress);
     const ipHash = hashIp(ip);
 
-    const since = secondsSinceLastPost(ipHash);
+    const since = await secondsSinceLastPost(ipHash);
     if (since !== null && since < RATE_LIMIT_SECONDS) {
       return json({ ok: false, error: 'rate_limited', message: '投递得太快了，歇一会儿再写吧。' }, 429);
     }
@@ -64,7 +64,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     const id = randomUUID();
     const createdAt = new Date().toISOString();
 
-    insertLetter({
+    await insertLetter({
       id,
       name,
       station,

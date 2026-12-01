@@ -11,7 +11,7 @@ export const PATCH: APIRoute = async ({ request, params }) => {
   if (denied) return denied;
 
   const id = params.id;
-  if (!id || !getPhotoRecord(id)) return json({ ok: false, error: 'not_found' }, 404);
+  if (!id || !(await getPhotoRecord(id))) return json({ ok: false, error: 'not_found' }, 404);
 
   let body: Record<string, unknown>;
   try {
@@ -27,7 +27,7 @@ export const PATCH: APIRoute = async ({ request, params }) => {
   if (!parsed.ok) return json({ ok: false, error: 'invalid_photo', message: parsed.error }, 422);
 
   try {
-    const photo = updatePhoto(id, parsed.value);
+    const photo = await updatePhoto(id, parsed.value);
     if (!photo) return json({ ok: false, error: 'not_found' }, 404);
     return json({ ok: true, photo });
   } catch (error) {
@@ -44,6 +44,6 @@ export const DELETE: APIRoute = async ({ request, params }) => {
 
   const id = params.id;
   if (!id) return json({ ok: false, error: 'not_found' }, 404);
-  const deleted = deletePhoto(id);
+  const deleted = await deletePhoto(id);
   return deleted ? json({ ok: true }) : json({ ok: false, error: 'not_found' }, 404);
 };

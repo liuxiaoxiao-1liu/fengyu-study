@@ -17,7 +17,7 @@ export const GET: APIRoute = async ({ request, params }) => {
   if (denied) return denied;
   const type = recordType(params.type);
   if (!type) return json({ ok: false, error: 'unknown_type' }, 404);
-  return json({ ok: true, records: listContentRecords(type) });
+  return json({ ok: true, records: await listContentRecords(type) });
 };
 
 export const POST: APIRoute = async ({ request, params }) => {
@@ -40,7 +40,7 @@ export const POST: APIRoute = async ({ request, params }) => {
   if (!parsed.ok) return json({ ok: false, error: 'invalid_record', message: parsed.error }, 422);
 
   try {
-    const record = createContentRecord(type, parsed.value);
+    const record = await createContentRecord(type, parsed.value);
     return json({ ok: true, record }, 201);
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

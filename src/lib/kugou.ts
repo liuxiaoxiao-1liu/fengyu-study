@@ -337,7 +337,7 @@ export async function getAccountPlaylist(force = false): Promise<AccountPlaylist
 /** 按 hash 在当前歌单里找曲目；找不到就强制刷新一次（有最小刷新间隔，避免被刷接口）。 */
 export async function findAccountTrack(hash: string): Promise<AccountPlaylistTrack | null> {
   const normalized = hash.toLowerCase();
-  const curated = findCuratedTrack(normalized);
+  const curated = await findCuratedTrack(normalized);
   if (curated?.kugou) {
     return {
       hash: curated.kugou.hash.toLowerCase(),

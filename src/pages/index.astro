@@ -9,10 +9,10 @@ import { formatEssayDate } from '../data/essays';
 
 export const prerender = false;
 
-const books = listBooks();
-const tracks = listTracks();
-const photos = listPhotos();
-const essays = listEssays();
+const books = await listBooks();
+const tracks = await listTracks();
+const photos = await listPhotos();
+const essays = await listEssays();
 const featuredBook = books.find((book) => book.featured) ?? books[0]!;
 const featuredTrack = tracks[0]!;
 const latestEssay = essays[0]!;

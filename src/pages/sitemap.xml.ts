@@ -6,7 +6,7 @@ import { escapeXml } from '../lib/xml';
 export const prerender = false;
 
 export const GET: APIRoute = async ({ site }) => {
-  const essays = listEssays();
+  const essays = await listEssays();
   const base = site ?? new URL(SITE.url);
   const sorted = [...essays].sort((a, b) => b.date.localeCompare(a.date));
 

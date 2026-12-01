@@ -21,7 +21,8 @@
     "docker:logs": "docker compose logs -f app",
     "visual": "node scripts/visual-check.mjs",
     "setup": "node scripts/setup.mjs",
-    "check:secrets": "node scripts/check-secrets.mjs"
+    "check:secrets": "node scripts/check-secrets.mjs",
+    "vercel:build": "node scripts/vercel-build.mjs"
   },
   "engines": {
     "node": ">=26"

@@ -35,3 +35,6 @@ _scratch/
 
 # local screenshot artifacts
 .screenshots/
+
+# Vercel build output (local cloud-mode builds)
+.vercel/

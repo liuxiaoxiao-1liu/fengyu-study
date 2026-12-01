@@ -1,14 +1,15 @@
 import type { APIRoute } from 'astro';
 import { randomUUID } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
 import { requireAdmin } from '../../../lib/admin-auth';
-import { ensureUploadDir } from '../../../lib/uploads';
+import { isCloudBackend } from '../../../lib/db';
+import { savePhotoUpload } from '../../../lib/uploads';
 import { json } from '../../../lib/http';
 
 export const prerender = false;
 
-const MAX_BYTES = 8 * 1024 * 1024;
+// Vercel Functions 的请求体上限是 4.5 MB，云端放宽到 4 MB 会直接被平台截断；
+// 本地（Docker/开发）没有这个限制，维持 8 MB。
+const MAX_BYTES = isCloudBackend() ? 4 * 1024 * 1024 : 8 * 1024 * 1024;
 const IMAGE_TYPES: Record<string, string> = {
   'image/jpeg': 'jpg',
   'image/png': 'png',
@@ -33,16 +34,16 @@ export const POST: APIRoute = async ({ request }) => {
     return json({ ok: false, error: 'missing_file', message: '请选择图片文件' }, 422);
   }
   if (file.size > MAX_BYTES) {
-    return json({ ok: false, error: 'file_too_large', message: '图片不能超过 8 MB' }, 413);
+    const maxMb = Math.floor(MAX_BYTES / 1024 / 1024);
+    return json({ ok: false, error: 'file_too_large', message: `图片不能超过 ${maxMb} MB` }, 413);
   }
   const ext = IMAGE_TYPES[file.type];
   if (!ext) {
     return json({ ok: false, error: 'unsupported_type', message: '只支持 JPG / PNG / WebP / GIF / AVIF' }, 415);
   }
 
-  const dir = ensureUploadDir('photos');
   const name = `${Date.now()}-${randomUUID()}.${ext}`;
-  await writeFile(join(dir, name), Buffer.from(await file.arrayBuffer()));
+  const url = await savePhotoUpload(file, name);
 
-  return json({ ok: true, url: `/api/media/photos/${name}`, filename: name }, 201);
+  return json({ ok: true, url, filename: name }, 201);
 };

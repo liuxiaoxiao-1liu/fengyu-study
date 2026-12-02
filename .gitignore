@@ -38,3 +38,6 @@ _scratch/
 
 # Vercel build output (local cloud-mode builds)
 .vercel/
+
+# Vercel CLI 生成的本地 OIDC token（含凭据，勿提交）
+.env.local

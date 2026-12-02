@@ -56,11 +56,32 @@ turso db tokens create fengyu-study   # token
 
 ## 3. Vercel 导入
 
-1. Vercel → Add New → Project → Import 你的 GitHub 仓库（分支 `main`）。
-2. Framework Preset 选 **Astro**（`vercel.json` 已声明 `framework: astro`）。
-3. Build Command 已由 `vercel.json` 指定为 `npm run vercel:build`；
-   Install Command 为 `npm install --no-audit --no-fund`。
-4. 进 Settings → Environment Variables 配置下面清单。
+### 纯网页操作（不装 CLI 也能上线）
+
+1. Vercel → **Add New → Project → Import** 你的 GitHub 仓库（分支 `main`）。
+   若列表里没有该仓库，先去 [github.com/apps/vercel](https://github.com/apps/vercel)
+   给仓库授权（这也是后续「push 自动部署」的前提）。
+2. Framework Preset 自动识别为 **Astro**（`vercel.json` 已声明）。
+   Build / Install Command 已由 `vercel.json` 固定，**不要手动改**。
+3. 展开 **Environment Variables**，按下表填 4 条（Key 区分大小写）：
+
+   | Key                    | Value                                                    |
+   | ---------------------- | -------------------------------------------------------- |
+   | `SUPABASE_DB_URL`      | Supabase 的 **6543 pooler** 连接串（含真实密码）         |
+   | `ADMIN_USER`           | 后台登录用户名                                           |
+   | `ADMIN_PASSWORD_HASH`  | `npm run setup` 生成的 scrypt 哈希（**不要填明文密码**） |
+   | `ADMIN_SESSION_SECRET` | `npm run setup` 生成的 64 位随机串                       |
+
+4. 点 **Deploy**。首次构建约 1–2 分钟。
+5. 部署完成后到 **Storage → Create → Blob** 建一个 Blob 存储并连接到该项目，
+   `BLOB_READ_WRITE_TOKEN` 会自动注入（**重启一次 Deployment 生效**）。
+   不建也能用，只是图片上传返回 `503 blob_not_configured`。
+6. 回 **Settings → Environment Variables** 补 `PUBLIC_SITE_URL` 为最终域名。
+
+> 这 4 条值的本地来源：
+>
+> - `SUPABASE_DB_URL` → Supabase 面板 Connection string
+> - 另 3 条 → 仓库根 `.env`（由 `npm run setup` 生成，已在 `.gitignore` 内）
 
 ### 一键完成剩余步骤
 
@@ -271,6 +292,39 @@ open https://<project>.vercel.app/admin/
 ```
 
 公开留言应能正常提交；在后台发布一条内容应持久化（刷新仍在，跨实例仍在）。
+
+### 首次部署必踩：SSO 部署保护
+
+新项目默认开启 **Vercel Authentication（SSO 保护）**，表现是所有路由返回
+**302 跳 `https://vercel.com/sso-api?...`**，看起来像"整站坏了"，其实是拦截。
+
+解法二选一：
+
+- 控制台：Project → Settings → Deployment Protection → Vercel Authentication → **Disabled**
+- API（CLI 没有对应参数，只能走 API）：
+
+```bash
+TOKEN=$(node -e "console.log(require(process.env.HOME+'/.local/share/com.vercel.cli/auth.json').token)")
+curl -s -X PATCH \
+  "https://api.vercel.com/v9/projects/<projectId>?teamId=<teamId>" \
+  -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"ssoProtection":null,"passwordProtection":null}'
+```
+
+关闭后 `/`、`/essays/`、`/api/guestbook` 等应立刻变 200。
+
+### 本项目当前部署（示例记录）
+
+| 项       | 值                                                                         |
+| -------- | -------------------------------------------------------------------------- |
+| 生产地址 | `https://fengyu-study-gh9o4dlm0-liuxiaoxiaos-projects-30b0e076.vercel.app` |
+| 项目     | `liuxiaoxiaos-projects-30b0e076/fengyu-study`                              |
+| 数据后端 | Supabase（`SUPABASE_DB_URL`，6543 pooler）                                 |
+| runtime  | nodejs26.x（构建后 patch）                                                 |
+| GitHub   | 已连接 `liuxiaoxiao-1liu/fengyu-study`，`main` 为生产分支                  |
+
+> 部署 URL 带 deployment id，会随每次部署变化；建议在
+> Settings → Domains 绑一个固定域名，或直接用项目级域名别名。
 
 ## 9. 回滚与自托管
 

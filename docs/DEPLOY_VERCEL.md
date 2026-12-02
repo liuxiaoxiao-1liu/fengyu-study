@@ -42,6 +42,36 @@ turso db tokens create fengyu-study   # 得到 token
    Install Command 为 `npm install --no-audit --no-fund`。
 4. 进 Settings → Environment Variables 配置下面清单。
 
+### 可选：用 Vercel CLI 代跑（配合 Agent）
+
+若环境里没有浏览器操作 Vercel 控制台，可用 CLI 完成导入后的全部步骤，全程只依赖一个 Access Token：
+
+```bash
+# 1. 安装 CLI（国内网络：native 二进制走 npm 镜像）
+npm install -g vercel@68.1.0
+export __VERCEL_NATIVE_DOWNLOAD_REGISTRY=https://registry.npmmirror.com
+
+# 2. 保存 token（只显示一次，或在 Settings → Tokens 新建）
+echo 'YOUR_TOKEN' > ~/.vercel-token
+chmod 600 ~/.vercel-token
+
+# 3. 验证并 link 项目
+export VERCEL_TOKEN=$(cat ~/.vercel-token)
+vercel whoami                            # 应显示你的账号
+vercel link --yes --project fengyu-study # 关联仓库
+
+# 4. 配置环境变量（-p production；本地一个值一个命令）
+echo -n "$TURSO_DATABASE_URL" | vercel env add TURSO_DATABASE_URL production
+echo -n "$TURSO_AUTH_TOKEN"   | vercel env add TURSO_AUTH_TOKEN production
+echo -n "$ADMIN_USER"         | vercel env add ADMIN_USER production
+# … 其余见下方清单（ADMIN_PASSWORD_HASH / ADMIN_SESSION_SECRET / PUBLIC_SITE_URL …）
+
+# 5. 部署并守护
+vercel deploy --prod --yes
+```
+
+> CLI 方式同样要先创建 **Turso 库**（第 2 节）拿到 `TURSO_DATABASE_URL`，以及从本地 `.env` 抄管理员凭据（下方）。
+
 ### 环境变量清单
 
 | 变量                                      | 必填   | 说明                                                                                        |

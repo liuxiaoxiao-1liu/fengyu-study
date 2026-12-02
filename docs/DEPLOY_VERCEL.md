@@ -56,6 +56,9 @@ turso db tokens create fengyu-study   # 得到 token
 | `KUGOU_TOKEN` / `KUGOU_USERID`            | 可选   | 酷狗登录态，**env 回落**：云端会话若已在 `kv` 表则优先，env 兜底                            |
 | `KUGOU_VIP_TOKEN` / `KUGOU_VIP_TYPE`      | 可选   | 酷狗 VIP 态                                                                                 |
 | `KUGOU_MID` / `KUGOU_GUID` / `KUGOU_DFID` | 可选   | 酷狗设备标识                                                                                |
+| `KUGOU_PLAYLIST_NAME`                     | 可选   | 站内只展示这个歌单（不填则后台扫码后选择）                                                  |
+
+> `KUGOU_VENDOR` 是 vendor 脚本路径，仅本地/自托管需要，Vercel 上**不要填**。
 
 > **不要在 Vercel 填** `GUESTBOOK_DB` / `CONTENT_DB` / `CONTENT_UPLOADS` /
 > `KUGOU_SESSION_FILE` / `KUGOU_SETTINGS_FILE` —— 这些是自托管文件路径，

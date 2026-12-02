@@ -424,15 +424,39 @@ try {
         body: form,
       });
       const upload = await uploadResponse.json();
-      check('图片上传 → 201', uploadResponse.status === 201 && upload.ok === true, `实际 ${uploadResponse.status}`);
-      check('上传返回媒体 URL', typeof upload.url === 'string' && upload.url.startsWith('/api/media/photos/'));
+      // 云模式（有 TURSO_DATABASE_URL）走 Vercel Blob：没配 BLOB_READ_WRITE_TOKEN 时
+      // 应当拿到带指引的 503，而不是崩成空响应体（那会让前端 JSON.parse 直接炸）。
+      const cloudMode = Boolean(process.env.TURSO_DATABASE_URL);
+      const blobConfigured = Boolean(process.env.BLOB_READ_WRITE_TOKEN);
+      let mediaUrl = null;
+      if (cloudMode && !blobConfigured) {
+        check(
+          '云模式未配 Blob → 503 + 明确错误码',
+          uploadResponse.status === 503 && upload.error === 'blob_not_configured',
+          `实际 ${uploadResponse.status} / ${upload.error}`,
+        );
+        check('未配 Blob 时响应仍是合法 JSON', typeof upload.message === 'string' && upload.message.length > 0);
+      } else {
+        check('图片上传 → 201', uploadResponse.status === 201 && upload.ok === true, `实际 ${uploadResponse.status}`);
+        check('上传返回媒体 URL', typeof upload.url === 'string' && upload.url.length > 0);
+        mediaUrl = upload.url;
+      }
 
-      const media = await fetch(`${base}${upload.url}`);
-      check('上传后的媒体可访问', media.status === 200, `实际 ${media.status}`);
-      check('媒体 Content-Type 正确', media.headers.get('content-type') === 'image/png');
+      if (!cloudMode || blobConfigured) {
+        // 本地写磁盘可用 /api/media/... 直接回读；Blob 是外链，这里只校验 URL 形态。
+        if (mediaUrl && mediaUrl.startsWith('/api/media/photos/')) {
+          const media = await fetch(`${base}${mediaUrl}`);
+          check('上传后的媒体可访问', media.status === 200, `实际 ${media.status}`);
+          check('媒体 Content-Type 正确', media.headers.get('content-type') === 'image/png');
+        } else {
+          check('Blob URL 是公开 https 地址', typeof mediaUrl === 'string' && mediaUrl.startsWith('https://'));
+        }
+      }
 
-      const traversal = await request(base, '/api/media/photos/%2e%2e%2Fpackage.json');
-      check('媒体路径穿越被拒绝', traversal.status === 404, `实际 ${traversal.status}`);
+      if (!cloudMode) {
+        const traversal = await request(base, '/api/media/photos/%2e%2e%2Fpackage.json');
+        check('媒体路径穿越被拒绝', traversal.status === 404, `实际 ${traversal.status}`);
+      }
 
       const deletedPhoto = await request(base, `/api/admin/photos/${photo.json?.photo?.id}`, {
         method: 'DELETE',

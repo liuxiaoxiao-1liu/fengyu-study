@@ -43,7 +43,27 @@ export const POST: APIRoute = async ({ request }) => {
   }
 
   const name = `${Date.now()}-${randomUUID()}.${ext}`;
-  const url = await savePhotoUpload(file, name);
+  let url: string;
+  try {
+    url = await savePhotoUpload(file, name);
+  } catch (error) {
+    // 云端最常见的是 BLOB_READ_WRITE_TOKEN 没配（@vercel/blob 直接抛错）。
+    // 不加这层会被框架转成空响应体的 500，前端 JSON.parse 崩掉，
+    // 运维也看不出根因，所以这里统一转成带指引的 JSON。
+    const reason = error instanceof Error ? error.message : String(error);
+    const missingBlob = /blob/i.test(reason) && /(credential|token)/i.test(reason);
+    console.error('[upload] 保存失败:', reason);
+    return json(
+      {
+        ok: false,
+        error: missingBlob ? 'blob_not_configured' : 'upload_failed',
+        message: missingBlob
+          ? '云端未配置 Vercel Blob（BLOB_READ_WRITE_TOKEN），暂时无法上传图片'
+          : '图片保存失败，请稍后重试',
+      },
+      missingBlob ? 503 : 500,
+    );
+  }
 
   return json({ ok: true, url, filename: name }, 201);
 };

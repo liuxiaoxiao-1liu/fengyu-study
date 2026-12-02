@@ -22,6 +22,7 @@
  *   - 每张表 INSERT OR REPLACE，幂等可重复执行。
  */
 import { createLocalBackend, createTursoBackend, ensureSchema } from '../src/lib/db.ts';
+import { createPostgresBackend } from '../src/lib/pg-backend.ts';
 import { GUESTBOOK_SCHEMA, CONTENT_SCHEMA } from '../src/lib/schemas.ts';
 import { put } from '@vercel/blob';
 import { readFile } from 'node:fs/promises';
@@ -39,14 +40,15 @@ function flag(name) {
 const guestbookFile = arg('--guestbook') ?? process.env.GUESTBOOK_DB ?? './.data/guestbook.sqlite';
 const contentFile = arg('--content') ?? process.env.CONTENT_DB ?? './.data/content.sqlite';
 const uploadsDir = arg('--uploads') ?? process.env.CONTENT_UPLOADS ?? './.data/uploads';
+const pgUrl = arg('--pg-url') ?? process.env.SUPABASE_DB_URL ?? process.env.DATABASE_URL;
 const tursoUrl = arg('--turso-url') ?? process.env.TURSO_DATABASE_URL;
 const tursoToken = arg('--turso-token') ?? process.env.TURSO_AUTH_TOKEN;
 const blobToken = arg('--blob-token') ?? process.env.BLOB_READ_WRITE_TOKEN;
 const dryRun = flag('--dry-run');
 const noBlob = flag('--no-blob');
 
-if (!tursoUrl && !dryRun) {
-  console.error('缺少 Turso 地址：请传 --turso-url 或设置 TURSO_DATABASE_URL');
+if (!pgUrl && !tursoUrl && !dryRun) {
+  console.error('缺少云库地址：请传 --pg-url / 设置 SUPABASE_DB_URL，或 --turso-url / TURSO_DATABASE_URL');
   process.exit(1);
 }
 
@@ -87,8 +89,11 @@ async function migrate() {
     return;
   }
 
-  const cloudGuest = createTursoBackend(tursoUrl, tursoToken);
-  const cloudContent = createTursoBackend(tursoUrl, tursoToken);
+  // 目标库：配了 --pg-url / SUPABASE_DB_URL 就走 Postgres，否则 Turso。
+  const makeCloud = () => (pgUrl ? createPostgresBackend(pgUrl) : createTursoBackend(tursoUrl, tursoToken));
+  const cloudGuest = makeCloud();
+  const cloudContent = makeCloud();
+  console.log(pgUrl ? '目标：Postgres' : '目标：Turso');
 
   try {
     await ensureSchema(cloudGuest, GUESTBOOK_SCHEMA);

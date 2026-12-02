@@ -426,7 +426,9 @@ try {
       const upload = await uploadResponse.json();
       // 云模式（有 TURSO_DATABASE_URL）走 Vercel Blob：没配 BLOB_READ_WRITE_TOKEN 时
       // 应当拿到带指引的 503，而不是崩成空响应体（那会让前端 JSON.parse 直接炸）。
-      const cloudMode = Boolean(process.env.TURSO_DATABASE_URL);
+      const cloudMode = Boolean(
+        process.env.SUPABASE_DB_URL || process.env.DATABASE_URL || process.env.TURSO_DATABASE_URL,
+      );
       const blobConfigured = Boolean(process.env.BLOB_READ_WRITE_TOKEN);
       let mediaUrl = null;
       if (cloudMode && !blobConfigured) {

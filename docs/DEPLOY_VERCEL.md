@@ -12,27 +12,47 @@ Vercel 的函数实例没有共享可写文件系统，因此本地 SQLite / 文
 | 酷狗会话/设置                                       | `.data/kugou-session.json` 等 | Turso 的 `kv` 表（key/value） |
 | 管理员凭据                                          | `.env`                        | Vercel 环境变量               |
 
-> 关键点：**云端是单一 Turso 库**。`TURSO_DATABASE_URL` 一个地址承载全部业务表，
+> 关键点：**云端是单一数据库**。`SUPABASE_DB_URL`（或 `TURSO_DATABASE_URL`）一个地址承载全部业务表，
 > guestbook/content/kv 三处读写共用它。
 
 ## 1. 前置条件
 
 - GitHub 仓库（本说明以 `fengyu-study` 为例），已推到 GitHub
 - [Vercel](https://vercel.com) 账号，GitHub 授权后导入仓库
-- [Turso](https://turso.tech) 账号，创建一个数据库（免费档即可），记下 URL 与 token
+- [Supabase](https://supabase.com) 账号，建一个项目，记下 pooler 连接串（方案 A，推荐）；
+  或 [Turso](https://turso.tech) 账号 + 一个库的 URL/token（方案 B）
 - 站点图片原文件（迁移时上传）所在目录，例如 Docker named volume 里 `/data/uploads`
 
-## 2. 创建 Turso 数据库
+## 2. 创建云端数据库（Supabase / 任意 Postgres）
+
+数据层支持两种云端库，**Postgres 优先**（配了 `SUPABASE_DB_URL` 就不会走 Turso）：
+
+### 方案 A：Supabase（推荐）
+
+1. 打开 [supabase.com](https://supabase.com) → New project（免费档够用）。
+2. 建好后进 **Project Settings → Database → Connection string → URI**，复制形如
+   `postgresql://postgres.[ref]:[password]@aws-0-[region].pooler.supabase.com:6543/postgres`
+   的连接串。
+   - **必须用 6543 的 pooler 端口**（`...pooler.supabase.com:6543`）。Vercel
+     Functions 会频繁冷启动，直连 5432 很容易打满连接数。
+   - 密码忘了就在同一页 Reset database password。
+3. 把这个连接串作为 `SUPABASE_DB_URL` 写进 Vercel 环境变量即可。
+   建表、索引、约束都会在首次请求时自动完成，**不需要事先跑任何 SQL**。
+
+> 项目对 SQL 方言做了适配层（`src/lib/pg-backend.ts`）：上层的
+> `?` 占位符、`INSERT OR REPLACE`、`COLLATE NOCASE` 会被自动翻译成
+> Postgres 等价写法，因此**上层代码无需改动**，本地 SQLite 与云端 PG 共用同一套 SQL。
+
+### 方案 B：Turso（libsql，可选）
 
 ```bash
-# turso CLI（或网页控制台）：
 turso db create fengyu-study
-turso db show fengyu-study --url      # 得到 libsql://xxx.turso.io
-turso db tokens create fengyu-study   # 得到 token
+turso db show fengyu-study --url      # libsql://xxx.turso.io
+turso db tokens create fengyu-study   # token
 ```
 
-生产建议：用 `turso db replicate` 或付费档设置读取副本，降低冷启动延迟；
-本项目对延迟不敏感，免费档即可。
+配 `TURSO_DATABASE_URL` + `TURSO_AUTH_TOKEN` 即可。与 Supabase 二选一，
+**两者都配时 Postgres 生效**。
 
 ## 3. Vercel 导入
 
@@ -95,8 +115,7 @@ vercel whoami                            # 应显示你的账号
 vercel link --yes --project fengyu-study # 关联仓库
 
 # 4. 配置环境变量（-p production；本地一个值一个命令）
-echo -n "$TURSO_DATABASE_URL" | vercel env add TURSO_DATABASE_URL production
-echo -n "$TURSO_AUTH_TOKEN"   | vercel env add TURSO_AUTH_TOKEN production
+echo -n "$SUPABASE_DB_URL"    | vercel env add SUPABASE_DB_URL production
 echo -n "$ADMIN_USER"         | vercel env add ADMIN_USER production
 # … 其余见下方清单（ADMIN_PASSWORD_HASH / ADMIN_SESSION_SECRET / PUBLIC_SITE_URL …）
 
@@ -104,7 +123,7 @@ echo -n "$ADMIN_USER"         | vercel env add ADMIN_USER production
 vercel deploy --prod --yes
 ```
 
-> CLI 方式同样要先创建 **Turso 库**（第 2 节）拿到 `TURSO_DATABASE_URL`，以及从本地 `.env` 抄管理员凭据（下方）。
+> CLI 方式同样要先创建云端库（第 2 节）拿到 `SUPABASE_DB_URL`（或 `TURSO_DATABASE_URL`），以及从本地 `.env` 抄管理员凭据（下方）。
 
 #### 国内网络两个必踩的坑
 
@@ -128,19 +147,21 @@ vercel deploy --prod --yes
 
 ### 环境变量清单
 
-| 变量                                      | 必填   | 说明                                                                                        |
-| ----------------------------------------- | ------ | ------------------------------------------------------------------------------------------- |
-| `TURSO_DATABASE_URL`                      | ✅     | Turso 库 URL（`libsql://xxx.turso.io`）——**存在即触发云模式**                               |
-| `TURSO_AUTH_TOKEN`                        | 看库   | Turso token；本地（无鉴权）Turso 可不填，远程库必填                                         |
-| `BLOB_READ_WRITE_TOKEN`                   | 上传用 | Vercel Blob store 的读写 token。在 **Storage → Blob → 创建 store** 后系统自动注入，无需手填 |
-| `PUBLIC_SITE_URL`                         | 推荐   | 站点对外地址，例如 `https://fengyu.vercel.app`，用于 sitemap/RSS 绝对链接                   |
-| `ADMIN_USER`                              | ✅     | 管理员用户名                                                                                |
-| `ADMIN_PASSWORD_HASH`                     | ✅     | scrypt 哈希（本地 `npm run setup` 生成后抄过来；不含明文密码）                              |
-| `ADMIN_SESSION_SECRET`                    | ✅     | 会话签名密钥（`npm run setup` 生成）                                                        |
-| `KUGOU_TOKEN` / `KUGOU_USERID`            | 可选   | 酷狗登录态，**env 回落**：云端会话若已在 `kv` 表则优先，env 兜底                            |
-| `KUGOU_VIP_TOKEN` / `KUGOU_VIP_TYPE`      | 可选   | 酷狗 VIP 态                                                                                 |
-| `KUGOU_MID` / `KUGOU_GUID` / `KUGOU_DFID` | 可选   | 酷狗设备标识                                                                                |
-| `KUGOU_PLAYLIST_NAME`                     | 可选   | 站内只展示这个歌单（不填则后台扫码后选择）                                                  |
+| 变量                                      | 必填      | 说明                                                                                        |
+| ----------------------------------------- | --------- | ------------------------------------------------------------------------------------------- |
+| `SUPABASE_DB_URL`                         | ✅ 二选一 | **Supabase/Postgres 连接串（推荐）**。存在即触发云模式，且优先于 Turso                      |
+| `DATABASE_URL`                            | 备选      | 通用 PG 连接串别名，`SUPABASE_DB_URL` 未设置时生效                                          |
+| `TURSO_DATABASE_URL`                      | ✅        | Turso 库 URL（`libsql://xxx.turso.io`）——**存在即触发云模式**                               |
+| `TURSO_AUTH_TOKEN`                        | 看库      | Turso token；本地（无鉴权）Turso 可不填，远程库必填                                         |
+| `BLOB_READ_WRITE_TOKEN`                   | 上传用    | Vercel Blob store 的读写 token。在 **Storage → Blob → 创建 store** 后系统自动注入，无需手填 |
+| `PUBLIC_SITE_URL`                         | 推荐      | 站点对外地址，例如 `https://fengyu.vercel.app`，用于 sitemap/RSS 绝对链接                   |
+| `ADMIN_USER`                              | ✅        | 管理员用户名                                                                                |
+| `ADMIN_PASSWORD_HASH`                     | ✅        | scrypt 哈希（本地 `npm run setup` 生成后抄过来；不含明文密码）                              |
+| `ADMIN_SESSION_SECRET`                    | ✅        | 会话签名密钥（`npm run setup` 生成）                                                        |
+| `KUGOU_TOKEN` / `KUGOU_USERID`            | 可选      | 酷狗登录态，**env 回落**：云端会话若已在 `kv` 表则优先，env 兜底                            |
+| `KUGOU_VIP_TOKEN` / `KUGOU_VIP_TYPE`      | 可选      | 酷狗 VIP 态                                                                                 |
+| `KUGOU_MID` / `KUGOU_GUID` / `KUGOU_DFID` | 可选      | 酷狗设备标识                                                                                |
+| `KUGOU_PLAYLIST_NAME`                     | 可选      | 站内只展示这个歌单（不填则后台扫码后选择）                                                  |
 
 > `KUGOU_VENDOR` 是 vendor 脚本路径，仅本地/自托管需要，Vercel 上**不要填**。
 

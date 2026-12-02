@@ -17,7 +17,7 @@ import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createClient } from '@libsql/client';
 import type { Client as TursoClient, ResultSet } from '@libsql/client';
-import { createPostgresBackend } from './pg-backend';
+import { createPostgresBackend } from './pg-backend.ts';
 
 export type BackendKind = 'local' | 'turso' | 'postgres';
 

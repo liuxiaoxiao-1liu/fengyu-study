@@ -1,7 +1,7 @@
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
 import { findCuratedTrack } from './content-db';
-import { readKugouConfig, readKugouSettings, type KugouConfig } from './kugou-session';
+import { readKugouConfig, readKugouSettings, rejectKugouSession, type KugouConfig } from './kugou-session';
 
 // 从 Folia 内置的 KuGouMusicApi 里抽出的最小运行时（MIT，见 vendor/kugou/LICENSE）。
 // 只做两件事：/register/dev 换 dfid，/song/url 用账号 token 换音频直链。
@@ -67,6 +67,30 @@ const urlCache = new Map<string, { url: string; at: number }>();
 
 async function readConfig() {
   return await readKugouConfig();
+}
+
+/**
+ * 酷狗判定登录态失效的错误码：20017 = token 过期/失效，20018 = 未登录。
+ * 云歌单服务（/v7/get_all_list）与 /song/url 都会返回它们。
+ */
+const KUGOU_AUTH_ERROR_CODES = new Set([20017, 20018]);
+
+function isKugouAuthError(code: unknown): boolean {
+  return KUGOU_AUTH_ERROR_CODES.has(Number(code));
+}
+
+/**
+ * 扫码会话被酷狗判为失效时，标记它并清缓存，让后续读配置回落到 .env。
+ * 返回 true 表示已切换来源，调用方应重试一次。
+ *
+ * 背景：扫码写进 kv 的 token 优先级高于 .env，一个失效会话会让整站读听页 503。
+ * 只在 source 为 file（即当前用的是扫码会话）时才回退，避免无意义重试。
+ */
+function fallbackToEnv(config: KugouConfig, errorCode: unknown): boolean {
+  if (config.source !== 'file' || !isKugouAuthError(errorCode)) return false;
+  rejectKugouSession();
+  resetKugouRuntime();
+  return true;
 }
 
 export async function isKugouEnabled(): Promise<boolean> {
@@ -251,6 +275,8 @@ async function fetchAccountPlaylist(): Promise<AccountPlaylist> {
   });
 
   if (meta?.body?.status !== 1) {
+    // 扫码会话失效时回落到 .env 重试一次，别让整站读听页 503。
+    if (fallbackToEnv(config, meta?.body?.error_code)) return await fetchAccountPlaylist();
     throw new Error(`playlist_list_failed:${meta?.body?.error_code ?? 'unknown'}`);
   }
 
@@ -381,6 +407,7 @@ export async function listKugouPlaylists(): Promise<KugouPlaylistInfo[]> {
     pagesize: 100,
   });
   if (response?.body?.status !== 1) {
+    if (fallbackToEnv(config, response?.body?.error_code)) return await listKugouPlaylists();
     throw new Error(`playlist_list_failed:${response?.body?.error_code ?? 'unknown'}`);
   }
   return (response.body.data?.info ?? []).map((item) => ({
@@ -410,7 +437,10 @@ async function activePlaylistInfo(): Promise<{ name: string; listid: number; cou
     page: 1,
     pagesize: 100,
   });
-  if (meta?.body?.status !== 1) throw new Error(`playlist_list_failed:${meta?.body?.error_code ?? 'unknown'}`);
+  if (meta?.body?.status !== 1) {
+    if (fallbackToEnv(config, meta?.body?.error_code)) return await activePlaylistInfo();
+    throw new Error(`playlist_list_failed:${meta?.body?.error_code ?? 'unknown'}`);
+  }
   const wanted = (await playlistName()).toLowerCase();
   const info = (meta.body.data?.info ?? []).find(
     (item) =>

@@ -187,26 +187,52 @@ export async function saveKugouSettings(settings: KugouSettings): Promise<void> 
 }
 
 /**
+ * 后台扫码会话被酷狗云歌单服务判定失效（20017/20018）后的进程内标记。
+ *
+ * 为什么需要：扫码拿到的 token 若不被云歌单服务认可，它又会优先于 .env，
+ * 结果一个坏会话就能让整站读听页 503。标记后本实例直接走 .env，
+ * 至少保证站点可用；后台重扫会清掉标记。
+ */
+let sessionRejected = false;
+
+/** 标记当前扫码会话失效，后续读配置时回落到 .env。 */
+export function rejectKugouSession(): void {
+  sessionRejected = true;
+}
+
+/** 解除失效标记；后台重新扫码成功后调用。 */
+export function acceptKugouSession(): void {
+  sessionRejected = false;
+}
+
+/**
  * 后台登录写入的 /data/kugou-session.json（云：Turso kv）优先；
- * 没有会话时回落 .env 的 KUGOU_*，保持旧部署可继续用。
+ * 没有会话（或会话已被判定失效）时回落 .env 的 KUGOU_*，保持旧部署可继续用。
  */
 export async function readKugouConfig(): Promise<KugouConfig | null> {
   const session = isCloudBackend() ? await getCloudKv<KugouSession>(SESSION_KEY) : readJson<KugouSession>(SESSION_FILE);
   if (session?.disabled) return null;
 
-  const token = session?.token || process.env.KUGOU_TOKEN || '';
-  const userid = session?.userid || process.env.KUGOU_USERID || '';
+  const envToken = process.env.KUGOU_TOKEN || '';
+  const envUserid = process.env.KUGOU_USERID || '';
+  const hasEnv = Boolean(envToken && envUserid);
+  let useSession = Boolean(session?.token) && !sessionRejected;
+  // 会话被拒且 .env 也没有可用凭据时，仍退回会话，避免直接判定「未配置」。
+  if (!useSession && !hasEnv) useSession = Boolean(session?.token);
+
+  const token = (useSession ? session?.token : '') || envToken || '';
+  const userid = (useSession ? session?.userid : '') || envUserid || '';
   if (!token || !userid) return null;
 
   return {
     token,
     userid,
-    vipToken: session?.vipToken || process.env.KUGOU_VIP_TOKEN || '',
-    vipType: session?.vipType || process.env.KUGOU_VIP_TYPE || '0',
-    mid: session?.mid || process.env.KUGOU_MID || '',
-    guid: session?.guid || process.env.KUGOU_GUID || '',
-    dfid: session?.dfid || process.env.KUGOU_DFID || '',
-    source: session?.token ? 'file' : 'env',
+    vipToken: (useSession ? session?.vipToken : '') || process.env.KUGOU_VIP_TOKEN || '',
+    vipType: (useSession ? session?.vipType : '') || process.env.KUGOU_VIP_TYPE || '0',
+    mid: (useSession ? session?.mid : '') || process.env.KUGOU_MID || '',
+    guid: (useSession ? session?.guid : '') || process.env.KUGOU_GUID || '',
+    dfid: (useSession ? session?.dfid : '') || process.env.KUGOU_DFID || '',
+    source: useSession ? 'file' : 'env',
   };
 }
 

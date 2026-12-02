@@ -5,14 +5,26 @@ import {
   disableKugouSession,
   getKugouSession,
   readKugouSettings,
+  acceptKugouSession,
+  rejectKugouSession,
 } from './kugou-session';
-import { resetKugouRuntime } from './kugou';
+import { listKugouPlaylists, resetKugouRuntime } from './kugou';
 
 const WEB_SALT = 'NVPh5oo715z5DIWAeQlhMDsWXXQV4hwt';
-const APPID = '1001';
+/**
+ * 扫码登录必须用「客户端身份」签发，不能用 H5 网页身份。
+ *
+ * 踩过的坑：原先用 appid=1001 / clientver=8131（H5 网页登录），扫码能成功、
+ * 也拿到了 token，但那个 token 是网页会话身份，酷狗云歌单服务
+ * （/v7/get_all_list，即后台「我的歌单」）一律返回 20017，导致登录后选不了歌单。
+ * 实测改成客户端身份 appid=1005 / clientver=20489 后，
+ * 同一账号的 .env 客户端 token 能正常拉全部歌单；二维码生成对两者都返回成功，
+ * 所以问题只出在换取到的 token 身份上。
+ */
+const APPID = '1005';
 const SRCAPPID = '2919';
-const CLIENTVER = '8131';
-const H5_URL = 'https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=1001&';
+const CLIENTVER = '20489';
+const H5_URL = `https://h5.kugou.com/apps/loginQRCode/html/index.html?appid=${APPID}&`;
 
 type SignedParams = Record<string, string>;
 
@@ -126,11 +138,27 @@ export async function checkQrLogin(key: string): Promise<QrCheckResult> {
       dfid: state.dfid,
     });
     qrStates.delete(key);
+    // 新会话写入后，先解除「已失效」标记，再实地验证它是否真能拉到歌单。
+    acceptKugouSession();
     resetKugouRuntime();
+
+    // 验证：扫码拿到的 token 未必被云歌单服务认可（历史上 H5 身份就不被认可）。
+    // 这里实地拉一次歌单；失败就标记失效并回落到 .env，避免写死一个坏会话。
+    let verified = true;
+    try {
+      await listKugouPlaylists();
+    } catch {
+      verified = false;
+      rejectKugouSession();
+      resetKugouRuntime();
+    }
+
     const userid = String(data.userid);
     return {
       status: 'success',
-      message: '登录成功',
+      message: verified
+        ? '登录成功'
+        : '登录成功，但该登录态读不到歌单，站内已暂时沿用服务器 .env 的会话（可继续用，歌单以 .env 为准）',
       user: { userid, masked: maskUserid(userid) },
     };
   }
@@ -176,5 +204,7 @@ export async function kugouLoginStatus(): Promise<{
 
 export async function kugouLogout(): Promise<void> {
   await disableKugouSession();
+  // 退出时清掉失效标记，否则下次重新扫码前会一直沿用旧判断。
+  acceptKugouSession();
   resetKugouRuntime();
 }

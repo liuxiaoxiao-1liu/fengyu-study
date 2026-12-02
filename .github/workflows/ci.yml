@@ -48,6 +48,15 @@ jobs:
       - name: Smoke test
         run: npm run smoke
 
+      # 云数据层（Turso/libsql）冒烟：TURSO_DATABASE_URL 指向 file: 本地实例，
+      # 让全部接口真实走 @libsql/client 异步路径，而不是 node:sqlite 同步路径。
+      # 这一步能抓住"本地绿、云端炸"的问题（如 Blob 未配时的空响应崩溃）。
+      - name: Smoke test（云模式 / libsql）
+        run: |
+          rm -rf /tmp/smoke-cloud && mkdir -p /tmp/smoke-cloud
+          TURSO_DATABASE_URL="file:/tmp/smoke-cloud/main.db" TURSO_AUTH_TOKEN="" \
+            node scripts/smoke-test.mjs
+
   vercel-build:
     name: Vercel 云端构建 + runtime patch
     runs-on: ubuntu-latest

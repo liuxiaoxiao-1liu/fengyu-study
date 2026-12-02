@@ -18,6 +18,22 @@ jobs:
 
     env:
       ASTRO_TELEMETRY_DISABLED: '1'
+      # 让 pg 端到端测试真正跑起来（含建表/事务/连接池/应用层/酷狗 kv）
+      TEST_PG_URL: postgresql://postgres:testpass@localhost:5432/fengyu
+
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: testpass
+          POSTGRES_DB: fengyu
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
 
     steps:
       - uses: actions/checkout@v4
@@ -56,6 +72,15 @@ jobs:
           rm -rf /tmp/smoke-cloud && mkdir -p /tmp/smoke-cloud
           TURSO_DATABASE_URL="file:/tmp/smoke-cloud/main.db" TURSO_AUTH_TOKEN="" \
             node scripts/smoke-test.mjs
+
+      # Postgres 云端路径冒烟：清空表后用 PG 后端跑全部接口。
+      # 这一步能抓住「SQLite 方言翻译在 PG 上不成立」这类只在云端才暴露的问题。
+      - name: Smoke test（云模式 / Postgres）
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq postgresql-client >/dev/null
+          PGPASSWORD=testpass psql -h localhost -U postgres -d fengyu -c \
+            'DROP TABLE IF EXISTS letters, rate_limits, subscribers, settings, content_records, photos, kv CASCADE;'
+          SUPABASE_DB_URL="$TEST_PG_URL" node scripts/smoke-test.mjs
 
   vercel-build:
     name: Vercel 云端构建 + runtime patch

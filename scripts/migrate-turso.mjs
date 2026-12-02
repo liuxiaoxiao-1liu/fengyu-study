@@ -55,10 +55,15 @@ async function uploadPhotoToBlob(relativePath, filePath, token) {
   if (!token) return null;
   const name = relativePath.replace(/^\/+/, ''); // photos/xxx.jpg
   if (!name) return null;
-  const body = await readFile(filePath);
-  const blob = await put(name, body, { access: 'public', addRandomSuffix: false });
-  console.log(`  ↗ 已上传 ${relativePath} → ${blob.url}`);
-  return blob.url;
+  try {
+    const body = await readFile(filePath);
+    const blob = await put(name, body, { access: 'public', addRandomSuffix: false });
+    console.log(`  ↗ 已上传 ${relativePath} → ${blob.url}`);
+    return blob.url;
+  } catch (err) {
+    console.warn(`  ⚠ 上传失败（保留原 src）: ${relativePath} — ${err?.message ?? err}`);
+    return null;
+  }
 }
 
 async function migrate() {

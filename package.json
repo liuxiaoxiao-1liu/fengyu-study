@@ -38,11 +38,13 @@
     "big-integer": "^1.6.52",
     "crypto-js": "^4.1.1",
     "node-forge": "^1.4.0",
-    "pako": "^3.0.2"
+    "pako": "^3.0.2",
+    "pg": "^8.23.1"
   },
   "devDependencies": {
     "@astrojs/check": "^0.9.12",
     "@types/node": "^26.6.5",
+    "@types/pg": "^8.23.1",
     "autoprefixer": "^10.6.1",
     "postcss": "^8.5.31",
     "prettier": "^3.9.10",

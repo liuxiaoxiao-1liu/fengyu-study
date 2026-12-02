@@ -1,13 +1,15 @@
 /**
- * 风屿书房 - 统一数据后端（本地 / 云双实现）
+ * 风屿书房 - 统一数据后端（本地 / 云端多实现）
  *
  * 本地（Docker、开发）：node:sqlite 同步驱动，行为与旧版完全一致。
- * 云端（Vercel Functions）：Turso <@libsql/client> HTTP 客户端（异步）。
+ * 云端（Vercel Functions）：远程托管库，二选一：
+ *   - Supabase / 任意 Postgres：SUPABASE_DB_URL 或 DATABASE_URL（优先）
+ *   - Turso（libsql）：TURSO_DATABASE_URL
  *   —— Vercel 函数运行时会话之间没有共享的可写文件系统，本地 SQLite
- *      无法持久化，必须走远程托管库；TURSO_DATABASE_URL 存在即视为云模式。
+ *      无法持久化，必须走远程托管库。
  *
  * 数据层对外一律提供 async 接口：本地实现同步执行后立刻 resolve，
- * 语义等价；Turso 实现走真实的网络往返。
+ * 语义等价；云端实现走真实的网络往返。
  */
 
 import { mkdirSync } from 'node:fs';
@@ -15,16 +17,23 @@ import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createClient } from '@libsql/client';
 import type { Client as TursoClient, ResultSet } from '@libsql/client';
+import { createPostgresBackend } from './pg-backend';
 
-export type BackendKind = 'local' | 'turso';
+export type BackendKind = 'local' | 'turso' | 'postgres';
 
-/** 是否为云端模式：Vercel 部署必然设置，本地永不设置。 */
+/** Supabase/Postgres 连接串：优先 SUPABASE_DB_URL，其次通用 DATABASE_URL。 */
+export function postgresUrl(): string | undefined {
+  return process.env.SUPABASE_DB_URL || process.env.DATABASE_URL || undefined;
+}
+
+/** 是否为云端模式：任一云库连接串存在即为云模式。 */
 export function isCloudBackend(): boolean {
-  return Boolean(process.env.TURSO_DATABASE_URL);
+  return Boolean(postgresUrl() || process.env.TURSO_DATABASE_URL);
 }
 
 function shouldUseTurso(): boolean {
-  return isCloudBackend();
+  // Postgres 优先：配了 PG 就绝不再走 Turso。
+  return !postgresUrl() && Boolean(process.env.TURSO_DATABASE_URL);
 }
 
 /** 单个查询结果的统一形状（本地驱动与 Turso 都归一到这里）。 */
@@ -174,6 +183,15 @@ export function ensureSchema(backend: Backend, schema: string[]): Promise<void> 
     for (const stmt of schema) {
       await backend.exec(stmt, []);
     }
+    // PG 差异补齐：SQLite 的 COLLATE NOCASE 让 subscribers.email 天然大小写不敏感，
+    // PG 里用表达式唯一索引还原这个语义（ON CONFLICT DO NOTHING 靠它去重）。
+    if (backend.kind === 'postgres' && schema.some((s) => /\bsubscribers\b/i.test(s))) {
+      await backend.exec(
+        `CREATE UNIQUE INDEX IF NOT EXISTS subscribers_email_lower_idx
+           ON subscribers (LOWER(email))`,
+        [],
+      );
+    }
   })();
   schemaPromises.set(backend, run);
   return run;
@@ -199,6 +217,8 @@ export function getBackend(
     const url = cloudUrl || process.env.TURSO_DATABASE_URL;
     if (!url) throw new Error(`cloud mode requires TURSO_DATABASE_URL for "${key}"`);
     backend = createTursoBackendImpl(url, cloudToken ?? process.env.TURSO_AUTH_TOKEN);
+  } else if (postgresUrl()) {
+    backend = createPostgresBackend(postgresUrl() as string);
   } else {
     backend = createLocalBackendImpl(resolve(file), options);
   }

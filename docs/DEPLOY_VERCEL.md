@@ -42,6 +42,24 @@ turso db tokens create fengyu-study   # 得到 token
    Install Command 为 `npm install --no-audit --no-fund`。
 4. 进 Settings → Environment Variables 配置下面清单。
 
+### 一键完成剩余步骤
+
+仓库里有一个把下面 1→5 步全串起来的脚本，登录后执行即可：
+
+```bash
+./deploy/finish-vercel.sh              # 建库 → 导数据 → 迁移 → 配 env → 部署
+./deploy/finish-vercel.sh --dry-run    # 先看会做什么，不动任何资源
+./deploy/finish-vercel.sh --skip-migrate   # 空库起步，跳过数据迁移
+```
+
+它只依赖两个登录态：`turso auth login` 与（`vercel login` 或 `~/.vercel-token`）。
+脚本幂等：库已存在则复用、env 重复写入只覆盖同值。管理员凭据从本地 `.env`
+读取（`ADMIN_USER` / `ADMIN_PASSWORD_HASH` / `ADMIN_SESSION_SECRET`），不打印值。
+
+> `BLOB_READ_WRITE_TOKEN` 不在脚本里：需在 Vercel 控制台 Storage → Create → Blob
+> 建一个 Blob 存储，Vercel 会自动注入该变量。**不建也能跑**，只是图片上传返回
+> `503 blob_not_configured`（不会崩，见第 6 节）。
+
 ### 可选：用 Vercel MCP 代跑（零 token，Agent 首选）
 
 若 Agent 运行环境接了 **Vercel MCP 服务器**且已授权你的账号，创建项目 / 写环境变量 / 建 Blob 存储 / 查看部署与日志都能直接调用，**不需要 Access Token**：

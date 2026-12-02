@@ -42,6 +42,22 @@ turso db tokens create fengyu-study   # 得到 token
    Install Command 为 `npm install --no-audit --no-fund`。
 4. 进 Settings → Environment Variables 配置下面清单。
 
+### 可选：用 Vercel MCP 代跑（零 token，Agent 首选）
+
+若 Agent 运行环境接了 **Vercel MCP 服务器**且已授权你的账号，创建项目 / 写环境变量 / 建 Blob 存储 / 查看部署与日志都能直接调用，**不需要 Access Token**：
+
+```text
+create_project        → 建 fengyu-study（framework: astro,
+                        buildCommand: npm run vercel:build）
+create_project_env    → 逐条写 env（type: encrypted / target: production）
+create_storage_stores_blob → 建 Blob 并自动注入 BLOB_READ_WRITE_TOKEN
+list_projects / list_deployments / get_runtime_logs / get_runtime_errors
+                      → 验证与排障
+```
+
+> MCP 只有「读」类工具是默认放开的；`create_project`、`create_project_env`
+> 这类写操作会弹出**审批确认**，需要你点允许。凭据本身不会经过聊天内容。
+
 ### 可选：用 Vercel CLI 代跑（配合 Agent）
 
 若环境里没有浏览器操作 Vercel 控制台，可用 CLI 完成导入后的全部步骤，全程只依赖一个 Access Token：
@@ -71,6 +87,26 @@ vercel deploy --prod --yes
 ```
 
 > CLI 方式同样要先创建 **Turso 库**（第 2 节）拿到 `TURSO_DATABASE_URL`，以及从本地 `.env` 抄管理员凭据（下方）。
+
+#### 国内网络两个必踩的坑
+
+1. **`api.vercel.com` 直连超时** —— CLI 上传产物会报 `Error: fetch failed`。
+   必须走代理：
+   ```bash
+   export HTTPS_PROXY=http://127.0.0.1:7890 HTTP_PROXY=http://127.0.0.1:7890
+   ```
+2. **`vercel build` 在非 Vercel 环境报 `[BUILD_FAILED] Request failed`** ——
+   这是 CLI 想调远端 API 失败，**不是项目构建错误**。改用本地构建 + 预构建上传：
+   ```bash
+   npm run vercel:build        # astro build + runtime patch（CI 里跑的就是这条）
+   vercel deploy --prebuilt --prod --yes
+   ```
+   想先裸验证链路（不占项目、不配 env）可用匿名临时部署：
+   ```bash
+   vercel deploy --prebuilt --temporary --yes   # 30 分钟后过期，可 claim
+   ```
+   此模式预期表现：静态页（如 `/admin/`）返回 200，所有读库路由返回 500
+   ——因为临时部署没有 `TURSO_DATABASE_URL`，属正常现象。
 
 ### 环境变量清单
 

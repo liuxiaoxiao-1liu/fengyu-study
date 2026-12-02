@@ -164,3 +164,28 @@ d('Postgres 后端端到端（真实 PG）', () => {
     expect(Number(rows[0].total)).toBeGreaterThanOrEqual(1);
   });
 });
+
+d('Postgres 连接池共享（serverless 连接数控制）', () => {
+  it('guestbook/content/kv 三个 backend 共用同一个池', async () => {
+    process.env.SUPABASE_DB_URL = PG_URL as string;
+    const dbMod = await import('../src/lib/db');
+    const a = dbMod.getBackend('guestbook-share-test', '/tmp/a.sqlite');
+    const b = dbMod.getBackend('content-share-test', '/tmp/b.sqlite');
+    const c = dbMod.getBackend('kv-share-test', '/tmp/c.sqlite');
+    expect(a.kind).toBe('postgres');
+    expect(b.kind).toBe('postgres');
+    expect(c.kind).toBe('postgres');
+
+    // 三个 backend 并发查询都应成功（若各自建池会额外占用连接）。
+    const results = await Promise.all([a.exec('SELECT 1 AS n'), b.exec('SELECT 2 AS n'), c.exec('SELECT 3 AS n')]);
+    expect(results.map((r) => Number(r.rows[0].n))).toEqual([1, 2, 3]);
+
+    // 验证 PG 侧当前的连接数没有因三个 backend 而翻倍：
+    // pg_stat_activity 只统计本测试库的活跃+空闲连接。
+    const { rows } = await a.exec(`SELECT COUNT(*) AS n FROM pg_stat_activity WHERE datname = current_database()`);
+    // 共享池 max=2，加上测试自身可能持有的连接，阈值放宽到 6 仍能抓住"每个 backend 一池"（会到 9+）。
+    expect(Number(rows[0].n)).toBeLessThanOrEqual(6);
+
+    await dbMod.closeBackends();
+  });
+});

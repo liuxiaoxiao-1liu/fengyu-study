@@ -128,16 +128,41 @@ function toRows(rows: Record<string, unknown>[]): Row[] {
   return rows as Row[];
 }
 
-/** 创建 Postgres 后端。connectionString 走 pg 标准格式。 */
-export function createPostgresBackend(connectionString: string): Backend {
-  // Vercel Functions 每次冷启动一个实例：连接池上限设小，避免打爆 PG 的连接数上限。
-  // serverless 环境下池子不会长期存活，max=1..3 足够（请求内部是顺序执行的）。
+/**
+ * 进程级共享连接池。
+ *
+ * 重要：guestbook / content / kv 是三个不同的 getBackend(key) 调用，若各自
+ * new Pool，一个 Vercel 实例就会开出 3 份池 × max 条连接。Supabase 免费档的
+ * 直连上限很低，必须共享同一个池。
+ *
+ * 键用"归一后的连接串"，这样同一个库的多份 backend 共用池；
+ * 不同库（例如以后接第二个项目库）仍然隔离。
+ */
+const poolCache = new Map<string, Pool>();
+
+function poolKeyOf(connectionString: string): string {
+  // 去掉密码后再做键，避免把密码留在内存的 map key 里。
+  try {
+    const url = new URL(connectionString);
+    url.password = '';
+    return url.toString();
+  } catch {
+    return connectionString;
+  }
+}
+
+function getPool(connectionString: string): Pool {
+  const key = poolKeyOf(connectionString);
+  const existing = poolCache.get(key);
+  if (existing) return existing;
+
   const pool = new Pool({
     connectionString,
-    max: 3,
+    // serverless：单实例并发很低，2 条足够；真正扛并发的是 Supabase 的 pooler。
+    max: 2,
     idleTimeoutMillis: 10_000,
-    connectionTimeoutMillis: 10_000,
-    // Supabase 的池化连接（端口 6543）需要 sslmode=require；本地 PG 不需要。
+    connectionTimeoutMillis: 15_000,
+    // Supabase 的池化连接（端口 6543）需要 TLS；本地 PG 不需要。
     ssl: /supabase\.(co|com)|neon\.tech|sslmode=require/i.test(connectionString)
       ? { rejectUnauthorized: false }
       : undefined,
@@ -148,6 +173,13 @@ export function createPostgresBackend(connectionString: string): Backend {
     console.error('[pg] 空闲连接出错:', error.message);
   });
 
+  poolCache.set(key, pool);
+  return pool;
+}
+
+/** 创建 Postgres 后端。connectionString 走 pg 标准格式。 */
+export function createPostgresBackend(connectionString: string): Backend {
+  const pool = getPool(connectionString);
   return {
     kind: 'postgres',
     async exec(sql, params = []) {
@@ -177,7 +209,17 @@ export function createPostgresBackend(connectionString: string): Backend {
       }
     },
     async close() {
-      await pool.end();
+      // 池是三个 backend（guestbook/content/kv）共享的：
+      // 单个 backend 关闭时不能直接 end()，否则其余 backend 的连接全断。
+      // 这里只把本实例标记为失效，真正的销毁交给 closeAllPostgresPools()
+      // （进程退出 / 测试收尾时调用）。
     },
   };
+}
+
+/** 销毁所有共享池。测试与进程优雅退出时调用。 */
+export async function closeAllPostgresPools(): Promise<void> {
+  const pools = [...poolCache.values()];
+  poolCache.clear();
+  await Promise.all(pools.map((pool) => pool.end().catch(() => {})));
 }

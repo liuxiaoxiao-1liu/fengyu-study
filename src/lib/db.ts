@@ -17,7 +17,7 @@ import { dirname, resolve } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { createClient } from '@libsql/client';
 import type { Client as TursoClient, ResultSet } from '@libsql/client';
-import { createPostgresBackend } from './pg-backend.ts';
+import { createPostgresBackend, closeAllPostgresPools } from './pg-backend.ts';
 
 export type BackendKind = 'local' | 'turso' | 'postgres';
 
@@ -241,4 +241,6 @@ export async function closeBackends(): Promise<void> {
     await backend.close();
   }
   backends.clear();
+  // Postgres 的连接池是跨 backend 共享的，必须单独销毁，否则测试进程会悬挂。
+  await closeAllPostgresPools();
 }

@@ -114,12 +114,12 @@ cat .env               # 抄 ADMIN_USER / ADMIN_PASSWORD_HASH / ADMIN_SESSION_SE
 #   （或从容器内看：/data/guestbook.sqlite、/data/content.sqlite、/data/uploads）
 # 本仓库工作区的 .data/ 是空壳（0 字节），真实数据在部署服务器
 #   /var/lib/docker/volumes/fengyu_guestbook-data/_data/ 下。
-# 服务器库通常处于 WAL 模式，直接 scp 主库文件会漏掉 WAL 里的数据；
-#   建议用 `python3 -c "import sqlite3,sys; s=sqlite3.connect(sys.argv[1]); t=sqlite3.connect(sys.argv[2]); s.backup(t); t.close(); s.close()" 源库 快照库`
-#   在服务器上生成一致性快照再拉回本地做迁移源。
+# 服务器库处于 WAL 模式，直接 scp 主库会漏掉 WAL 数据；用仓库脚本
+# 在服务器上生成一致性快照再拉回（等价手写 backup API）：
+SERVER=root@YOUR_SERVER_IP ./deploy/snapshot-server-db.sh /tmp/fengyu-migrate
 npm run migrate:turso -- \
-  --guestbook /path/to/guestbook.sqlite \
-  --content /path/to/content.sqlite \
+  --guestbook /tmp/fengyu-migrate/guestbook.sqlite \
+  --content /tmp/fengyu-migrate/content.sqlite \
   --dry-run
 ```
 
@@ -211,4 +211,5 @@ open https://<project>.vercel.app/admin/
 - `scripts/vercel-build.mjs` —— 构建后 runtime patch
 - `scripts/verify-vercel-build.mjs` —— CI 用的构建 + patch 断言
 - `scripts/migrate-turso.mjs` —— 本地 → Turso 迁移脚本
+- `deploy/snapshot-server-db.sh` —— 服务器 SQLite 一致性快照（迁移源）
 - `src/lib/db.ts` / `src/lib/schemas.ts` —— 统一后端与建表 schema 单一来源

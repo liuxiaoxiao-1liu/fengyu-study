@@ -26,6 +26,17 @@ export function postgresUrl(): string | undefined {
   return process.env.SUPABASE_DB_URL || process.env.DATABASE_URL || undefined;
 }
 
+/**
+ * 迁移/建表专用连接串。
+ *
+ * Supabase 事务模式 pooler（6543）不支持部分会话级操作，建表与批量写
+ * 走会话模式（5432，DIRECT_URL）更稳；运行时则用 6543 省连接。
+ * 没配 DIRECT_URL 时回落到 postgresUrl()。
+ */
+export function postgresDirectUrl(): string | undefined {
+  return process.env.DIRECT_URL || postgresUrl();
+}
+
 /** 是否为云端模式：任一云库连接串存在即为云模式。 */
 export function isCloudBackend(): boolean {
   return Boolean(postgresUrl() || process.env.TURSO_DATABASE_URL);

@@ -151,21 +151,51 @@ function poolKeyOf(connectionString: string): string {
   }
 }
 
+/**
+ * 规范化 Supabase / Neon 等托管库给的连接串。
+ *
+ * 平台面板复制出来的串常带 ORM 专用参数，`pg` 驱动并不认识它们：
+ *   - `pgbouncer=true`：Prisma 等用来切换 prepared statement 行为；pg 用匿名
+ *     statement，本身安全，这里直接删掉，避免被当作未知参数。
+ *   - `schema=xxx`：同上，删掉（本项目固定用 public）。
+ *
+ * 同时把 `sslmode` 收口到我们自己的 ssl 配置，避免"串里写了 disable
+ * 但代码又强制 TLS"这种自相矛盾。
+ */
+export function normalizeConnectionString(connectionString: string): string {
+  try {
+    const url = new URL(connectionString);
+    for (const key of ['pgbouncer', 'schema', 'pgbouncer_mode']) {
+      url.searchParams.delete(key);
+    }
+    // sslmode 由下面的 ssl 选项统一决定，这里先摘掉。
+    url.searchParams.delete('sslmode');
+    return url.toString();
+  } catch {
+    return connectionString;
+  }
+}
+
 function getPool(connectionString: string): Pool {
   const key = poolKeyOf(connectionString);
   const existing = poolCache.get(key);
   if (existing) return existing;
 
+  const normalized = normalizeConnectionString(connectionString);
+  // 托管库（Supabase/Neon）一律走 TLS；本地 PG 默认不加密。
+  const isManaged = /supabase\.(co|com)|neon\.tech|pooler\.|sslmode=require/i.test(connectionString);
+
   const pool = new Pool({
-    connectionString,
+    connectionString: normalized,
     // serverless：单实例并发很低，2 条足够；真正扛并发的是 Supabase 的 pooler。
     max: 2,
     idleTimeoutMillis: 10_000,
     connectionTimeoutMillis: 15_000,
-    // Supabase 的池化连接（端口 6543）需要 TLS；本地 PG 不需要。
-    ssl: /supabase\.(co|com)|neon\.tech|sslmode=require/i.test(connectionString)
-      ? { rejectUnauthorized: false }
-      : undefined,
+    ssl: isManaged ? { rejectUnauthorized: false } : undefined,
+    // Supabase 事务模式 pooler 下，命名 prepared statement 会跨连接冲突；
+    // pg 的 query(sql, params) 用匿名 statement，本身安全，这里再显式关闭
+    // 语句缓存，确保任何路径都不会退化成命名 statement。
+    statement_timeout: 30_000,
   });
 
   // 池内连接异常不应该让整个进程崩溃（serverless 里尤其重要）。

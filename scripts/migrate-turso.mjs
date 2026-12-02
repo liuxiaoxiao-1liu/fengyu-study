@@ -40,7 +40,14 @@ function flag(name) {
 const guestbookFile = arg('--guestbook') ?? process.env.GUESTBOOK_DB ?? './.data/guestbook.sqlite';
 const contentFile = arg('--content') ?? process.env.CONTENT_DB ?? './.data/content.sqlite';
 const uploadsDir = arg('--uploads') ?? process.env.CONTENT_UPLOADS ?? './.data/uploads';
-const pgUrl = arg('--pg-url') ?? process.env.SUPABASE_DB_URL ?? process.env.DATABASE_URL;
+// 迁移优先走会话模式连接（Supabase 的 DIRECT_URL / 5432）：
+// 建表和批量写在事务模式下偶发受限，会话模式更稳。
+const pgUrl =
+  arg('--pg-url') ??
+  arg('--pg-direct-url') ??
+  process.env.DIRECT_URL ??
+  process.env.SUPABASE_DB_URL ??
+  process.env.DATABASE_URL;
 const tursoUrl = arg('--turso-url') ?? process.env.TURSO_DATABASE_URL;
 const tursoToken = arg('--turso-token') ?? process.env.TURSO_AUTH_TOKEN;
 const blobToken = arg('--blob-token') ?? process.env.BLOB_READ_WRITE_TOKEN;

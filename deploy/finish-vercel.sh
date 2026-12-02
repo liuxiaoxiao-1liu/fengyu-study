@@ -50,6 +50,7 @@ run() {
 step() { echo ""; echo "==> $*"; }
 
 PG_URL="${SUPABASE_DB_URL:-${DATABASE_URL:-}}"
+PG_DIRECT="${DIRECT_URL:-}"
 USE_PG=0
 [ -n "$PG_URL" ] && USE_PG=1
 
@@ -59,9 +60,11 @@ if [ "$USE_PG" = "1" ]; then
   echo "  ✓ 数据库：Postgres（Supabase）"
   # 提醒 pooler 端口：直连 5432 在 serverless 下易打满连接
   case "$PG_URL" in
+    *"[YOUR-PASSWORD]"*) echo "✗ 连接串里还是占位符 [YOUR-PASSWORD]，请替换成真实数据库密码"; exit 1 ;;
     *:6543/*) echo "    pooler 端口 6543 ✓" ;;
     *:5432/*) echo "    ⚠ 检测到直连端口 5432，Vercel 上建议换成 6543 的 pooler 连接串" ;;
   esac
+  [ -n "$PG_DIRECT" ] && echo "    DIRECT_URL 已提供（迁移走会话模式）"
 else
   TURSO_WHO="$(turso auth whoami 2>&1 | head -1 || true)"
   case "$TURSO_WHO" in
@@ -136,10 +139,12 @@ fi
 if [ "$SKIP_MIGRATE" = "0" ]; then
   step "3/6 迁移数据到云端"
   if [ "$USE_PG" = "1" ]; then
+    # 有 DIRECT_URL（会话模式 5432）就优先用它做迁移，建表更稳。
+    local_target="${PG_DIRECT:-$MIGRATE_TARGET}"
     run node scripts/migrate-turso.mjs \
       --guestbook "$SNAP_DIR/guestbook.sqlite" \
       --content "$SNAP_DIR/content.sqlite" \
-      "$MIGRATE_ARG" "$MIGRATE_TARGET" --no-blob
+      "$MIGRATE_ARG" "$local_target" --no-blob
   else
     run env TURSO_DATABASE_URL="$TURSO_URL" TURSO_AUTH_TOKEN="$TURSO_TOKEN" \
       node scripts/migrate-turso.mjs \

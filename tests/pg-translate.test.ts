@@ -100,3 +100,27 @@ describe('translateSql：幂等与组合', () => {
     expect(out).toMatch(/\$1.*\$2/);
   });
 });
+
+describe('normalizeConnectionString：托管库连接串', () => {
+  it('剥离 pgbouncer / schema / sslmode 等 ORM 专用参数', async () => {
+    const { normalizeConnectionString } = await import('../src/lib/pg-backend');
+    const input =
+      'postgresql://u:p@aws-1-x.pooler.supabase.com:6543/postgres?pgbouncer=true&schema=public&sslmode=require';
+    const out = normalizeConnectionString(input);
+    expect(out).not.toContain('pgbouncer');
+    expect(out).not.toContain('schema=');
+    expect(out).not.toContain('sslmode');
+    expect(out).toContain('pooler.supabase.com:6543/postgres');
+  });
+
+  it('保留无关参数（如 connect_timeout）', async () => {
+    const { normalizeConnectionString } = await import('../src/lib/pg-backend');
+    const out = normalizeConnectionString('postgresql://u:p@h:5432/db?connect_timeout=10');
+    expect(out).toContain('connect_timeout=10');
+  });
+
+  it('非法串原样返回（不抛错）', async () => {
+    const { normalizeConnectionString } = await import('../src/lib/pg-backend');
+    expect(normalizeConnectionString('not-a-url')).toBe('not-a-url');
+  });
+});

@@ -275,9 +275,29 @@ open https://<project>.vercel.app/admin/
 ## 9. 回滚与自托管
 
 - Vercel 部署与 Docker 自托管共用同一份代码，只是数据后端不同；
-  想全量回到自托管：把云库 `INSERT OR REPLACE` 回本地即可
-  （脚本方向反过来，或直接用 Turso 控制台导出 SQL 导入本地）。
+  想全量回到自托管：把云库数据导回本地 SQLite 即可
+  （Postgres 用 `pg_dump`，Turso 用 `turso db shell <db> .dump`）。
 - 本仓库不要求删除任何自托管文件；`deploy:docker` / compose 路径原样可用。
+
+### 自托管路径未受云端改造影响的验证依据
+
+工厂代码里新加了 `pg` / `@libsql/client` / `@vercel/blob` 三个云依赖，但：
+
+1. **adapter 自动回落**：不设 `SUPABASE_DB_URL` / `DATABASE_URL` /
+   `TURSO_DATABASE_URL` 时，`astro.config.mjs` 的 `isCloud` 为 false，
+   构建用的是 `@astrojs/node`（不是 `@astrojs/vercel`）。
+2. **入口可正常服务**：`node dist/server/entry.mjs` 起得来，
+   `/api/guestbook`、`/admin/`、`/` 均 200（本地 SQLite 读写正常）。
+3. **`pg` 是纯 JS**：无 `install` 脚本、无 `.node` 原生二进制，
+   Alpine 镜像里 `npm ci --omit=dev` 不需要编译工具链。
+4. **三个云依赖都是生产依赖**，`--omit=dev` 不会漏装，容器内不会运行期缺模块。
+
+回归命令（与 CI 同款）：
+
+```bash
+env -u VERCEL -u SUPABASE_DB_URL -u DATABASE_URL -u TURSO_DATABASE_URL npm run build
+npm run verify
+```
 
 ## 相关文件
 
